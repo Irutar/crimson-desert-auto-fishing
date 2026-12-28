@@ -32,6 +32,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SRC = REPO_ROOT / "src"
 
 EXPECTED_EXE_SHA256 = "0B51531CCD56E3699C6AEE3101171CA3379A506ED5857308C35D35FB7859FE1E"
+# Mod version tracks the supported game build (user decision: mod version == game build).
+EXPECTED_MOD_VERSION = "2.07.03"
 
 CHECK_SUCCESS_RVA = 0x14C1C00
 WRONG_CHECK_SUCCESS_RVA = 0x14C1C50
@@ -721,6 +723,7 @@ def main() -> int:
     ini_path = REPO_ROOT / "config" / "CrimsonDesertAutoFishing.ini"
     ini_problems: list[str] = []
     ini_bytes = b""
+    ini_text = ""
     if not ini_path.is_file():
         ini_problems.append("config/CrimsonDesertAutoFishing.ini missing")
     else:
@@ -743,6 +746,24 @@ def main() -> int:
         not ini_problems,
         f"diagnostics INI template present, diagnostics-only header, matches embedded kDefaultIni ({len(ini_bytes)} bytes)",
         "diagnostics INI template problems: " + "; ".join(ini_problems),
+    )
+
+    # 11b. Version consistency: mod version == supported game build version.
+    common_version_match = re.search(r'kModVersion\s*=\s*"([^"]+)"', project_for("common.h", "consumer"))
+    common_version = common_version_match.group(1) if common_version_match else ""
+    ini_version_match = re.search(r"Auto-Fishing v(\d+\.\d+\.\d+)", ini_text)
+    ini_version = ini_version_match.group(1) if ini_version_match else ""
+    version_problems: list[str] = []
+    if common_version != EXPECTED_MOD_VERSION:
+        version_problems.append(f"common.h kModVersion='{common_version}' != '{EXPECTED_MOD_VERSION}'")
+    if ini_version != EXPECTED_MOD_VERSION:
+        version_problems.append(f"INI banner version='{ini_version}' != '{EXPECTED_MOD_VERSION}'")
+    if common_version != ini_version:
+        version_problems.append(f"kModVersion '{common_version}' and INI banner version '{ini_version}' differ")
+    results.check(
+        not version_problems,
+        f"mod version matches supported game build ({EXPECTED_MOD_VERSION}: kModVersion + diagnostics INI banner + embedded default)",
+        "version consistency problems: " + "; ".join(version_problems),
     )
 
     # 12. Dual-profile logging: diagnostics wires the logger; consumer compiles it out.
@@ -889,7 +910,10 @@ def main() -> int:
         verify_idx = code.find("VerifyGameProfile(")
         install_idx = code.find("InstallFishingHooks(")
         if verify_idx >= 0 and install_idx >= 0 and verify_idx < install_idx:
-            if re.search(r"if\s*\(\s*!\s*VerifyGameProfile\b", code) and "return" in code[verify_idx:install_idx]:
+            # Accept either the direct `if (!VerifyGameProfile(...)) return` gate
+            # or the bounded-retry form (`bool guardOk = false; ... if (!guardOk) { ... return; }`).
+            failure_gate = re.search(r"if\s*\(\s*!\s*(?:VerifyGameProfile\b|guardOk\b)", code)
+            if failure_gate and "return" in code[verify_idx:install_idx]:
                 order_ok = True
                 order_origin = rec["rel"]
     targets_used = any(
@@ -910,6 +934,39 @@ def main() -> int:
             )
             if not ok
         ),
+    )
+
+    # 13b. Silent-abort hardening (shared by both profiles): bounded guard retry
+    # and bounded hook-install retry with full rollback + read-back verification.
+    # A transient failure in the game process (file read contention during
+    # launch, or a MinHook freeze/enable hiccup while other ASI mods install
+    # their hooks) must not leave the mod permanently and silently inactive.
+    hooks_consumer = project_for("hooks.cpp", "consumer")
+    main_consumer_hardening = project_for("main.cpp", "consumer")
+    hardening_hooks_ok = (
+        re.search(r"kHookInstallMaxAttempts\s*=\s*(?:[2-9]|1\d)\b", hooks_consumer) is not None
+        and "attempt <= kHookInstallMaxAttempts" in hooks_consumer
+        and "InstallFishingHooksOnce" in hooks_consumer
+        and "HooksPatched" in hooks_consumer
+        and "RollbackHooks" in hooks_consumer
+        and re.search(r"MH_EnableHook\s*\(\s*MH_ALL_HOOKS\s*\)", hooks_consumer) is not None
+        and "Sleep(delay)" in hooks_consumer
+        and "opcode != 0xE9" in hooks_consumer
+        and "opcode != 0xEB" in hooks_consumer
+        and re.search(r"constexpr\s+DWORD\s+kHookInstallRetryDelaysMs\[\]", hooks_consumer) is not None
+    )
+    hardening_guard_ok = (
+        re.search(r"kGuardMaxAttempts\s*=\s*(?:[2-9]|1\d)\b", main_consumer_hardening) is not None
+        and "attempt <= kGuardMaxAttempts" in main_consumer_hardening
+        and "Sleep(kGuardRetryDelayMs)" in main_consumer_hardening
+        and re.search(r"VerifyGameProfile\s*\(\s*exePath\s*,\s*gameBase\s*\)", main_consumer_hardening)
+        is not None
+    )
+    results.check(
+        hardening_hooks_ok and hardening_guard_ok,
+        "silent-abort hardening in consumer path (bounded guard retry kGuardMaxAttempts, bounded install retry "
+        "kHookInstallMaxAttempts with rollback, read-back E9/EB verification)",
+        "hardening missing/incomplete: hooks=" + str(hardening_hooks_ok) + " guard=" + str(hardening_guard_ok),
     )
 
     # 14. Watchdog wiring (with race-safe episode disarm).
@@ -960,6 +1017,57 @@ def main() -> int:
         f"IsForceReady={force_calls}, Configure={configure_consumer}; diagnostics: Configure={configure_diag})",
         f"state wiring incomplete (consumer: Arm={arm_calls}, Reset={reset_calls}, MarkEventSent={mark_sent_calls}, "
         f"IsForceReady={force_calls}, Configure={configure_consumer}; diagnostics: Configure={configure_diag})",
+    )
+
+    # 16b. Reset-race fix: the game ticks other state handlers alongside an
+    # active CATCH_ING catch (observed DEFAULT/LURE_WAIT_NPC every ~14 ms), so
+    # all 10 state-handler detours use the CATCH_ING liveness-gated reset.
+    state_h_text = project_for("state.h", "consumer")
+    state_cpp_text = project_for("state.cpp", "consumer")
+    reset_names = ("HookSet", "GetStart", "ControlWait", "Cancel", "Casting", "LureWait", "Default",
+                   "GetStart2", "BigGetStart2", "LureWaitNpc")
+    hooks_live_ok = (
+        re.search(r"#define\s+AF_RESET_HANDLER\b", hooks_consumer) is not None
+        and "state::ResetFromHandler(REASON, p1, p2)" in hooks_consumer
+        and all(re.search(rf"AF_RESET_HANDLER\s*\(\s*{name}\s*,", hooks_consumer) is not None
+                for name in reset_names)
+        and "state::NoteCatchIngTick()" in hooks_consumer
+        and "state::Reset(\"CATCH_ING_STATE2\")" in hooks_consumer
+        and "AF_QUIET_RESET_HANDLER" not in hooks_consumer
+    )
+    state_live_ok = (
+        re.search(r"kCatchLiveWindowMs\s*=\s*250\b", state_h_text) is not None
+        and re.search(r"void\s+NoteCatchIngTick\s*\(\s*\)", state_cpp_text) is not None
+        and re.search(r"void\s+ResetFromHandler\s*\(\s*const\s+char\s*\*\s*reason\s*,\s*void\s*\*\s*p1\s*,\s*void\s*\*\s*p2\s*\)",
+                      state_cpp_text) is not None
+        and "g_lastCatchIngTickMs" in state_cpp_text
+        and re.search(r"\(now - lastTick\)\s*<=\s*kCatchLiveWindowMs", state_cpp_text) is not None
+        and re.search(r"g_lastCatchIngTickMs\.store\s*\(", state_cpp_text) is not None
+    )
+    results.check(
+        hooks_live_ok and state_live_ok,
+        "reset-liveness fix present (all 10 state handlers -> ResetFromHandler; NoteCatchIngTick on every "
+        "CATCH_ING call; kCatchLiveWindowMs=250; CATCH_ING flag==2 resets directly)",
+        "reset-liveness fix incomplete: hooks=" + str(hooks_live_ok) + " state=" + str(state_live_ok),
+    )
+
+    # 16c. Diagnostics-only probe logging (ARM/clamp probes) absent from consumer strings.
+    diag_probe_strings = [
+        "PROBE: CATCH_ING armed flag=%d p1=0x%llX p2=0x%llX",
+        "PROBE: GET_RESULT armed=1 orig=%u ready=%d elapsed=%llums",
+        "PROBE: CHECK_SUCCESS armed=1 orig=%u ready=%d elapsed=%llums",
+        "PROBE: PULL_CHECK armed=1 ready=%d elapsed=%llums eventSent=%d p2=%d p3=%d",
+        "RESET ignored: %s (CATCH_ING live %llums p1=0x%llX p2=0x%llX)",
+    ]
+    diag_all_text = diag_all
+    probe_diag_ok = all(s in diag_all_text for s in diag_probe_strings)
+    probe_consumer_leaks = [s for s in diag_probe_strings if s in consumer_all]
+    results.check(
+        probe_diag_ok and not probe_consumer_leaks,
+        "diagnostics-only probes present in diagnostics projection and gated out of consumer projection",
+        "probe logging issue: missing_in_diag="
+        + str([s for s in diag_probe_strings if s not in diag_all_text])
+        + " leaked_to_consumer=" + str(probe_consumer_leaks),
     )
 
     # 17. Dual-profile build script structure (consumer excludes config/logger; diagnostics includes them).

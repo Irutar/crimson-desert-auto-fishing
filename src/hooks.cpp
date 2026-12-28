@@ -56,12 +56,16 @@ FnSendEvent oSendEvent = nullptr;
 
 // ---------------------------------------------------------------------------
 // State handler detours: reset the armed state, then call the original.
+// The reset is liveness-gated (ResetFromHandler): while the game keeps ticking
+// CATCH_ING, other handler calls interleaved alongside the active catch
+// (observed: DEFAULT / LURE_WAIT_NPC every ~14 ms from ambient fishing
+// gimmicks) do not disarm the catch episode.
 // ---------------------------------------------------------------------------
 
-#define AF_RESET_HANDLER(NAME, REASON, ORIGINAL)                     \
-    static void __fastcall hk##NAME(void* p1, void* p2) noexcept {   \
-        state::Reset(REASON);                                        \
-        ORIGINAL(p1, p2);                                            \
+#define AF_RESET_HANDLER(NAME, REASON, ORIGINAL)                                      \
+    static void __fastcall hk##NAME(void* p1, void* p2) noexcept {                    \
+        state::ResetFromHandler(REASON, p1, p2);                                      \
+        ORIGINAL(p1, p2);                                                             \
     }
 
 AF_RESET_HANDLER(HookSet, "HOOK_SET", oHookSet)
@@ -78,19 +82,26 @@ AF_RESET_HANDLER(LureWaitNpc, "LURE_WAIT_NPC", oLureWaitNpc)
 #undef AF_RESET_HANDLER
 
 // ---------------------------------------------------------------------------
-// CATCH_ING: per-tick update handler for the catch state. Arms once on the
-// disarmed -> armed transition; flag 2 means "no catch" and resets any stale
-// armed state instead of arming.
+// CATCH_ING: per-tick update handler for the catch state. Every invocation
+// marks the catch state live; arms once on the disarmed -> armed transition;
+// flag 2 means "no catch" and resets any active episode immediately.
 // ---------------------------------------------------------------------------
 
 static void __fastcall hkCatchIng(void* p1, void* p2) noexcept {
+    state::NoteCatchIngTick();
+
     if (p2 != nullptr) {
         uint8_t flag = 0;
         if (SafeRead(reinterpret_cast<const char*>(p2) + 0x21, flag)) {
             if (flag == 2) {
                 state::Reset("CATCH_ING_STATE2");
-            } else {
-                state::Arm("CATCH_ING", static_cast<int>(flag));
+            } else if (state::Arm("CATCH_ING", static_cast<int>(flag))) {
+#ifdef AF_DIAGNOSTICS
+                LogWrite(LogLevel::Info, "PROBE: CATCH_ING armed flag=%d p1=0x%llX p2=0x%llX",
+                         static_cast<int>(flag),
+                         static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p1)),
+                         static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p2)));
+#endif
             }
         } else {
             LogWrite(LogLevel::Debug, "CATCH_ING: state flag at p2+0x21 is unreadable; not arming");
@@ -356,6 +367,17 @@ static void __fastcall hkPullCheck(void* p1, void* p2, void* p3, float f4) noexc
 
     state::CheckWatchdog("PULL_CHECK");
 
+#ifdef AF_DIAGNOSTICS
+    if (state::IsArmed()) {
+        uint64_t probeElapsed = 0;
+        const bool ready = state::IsForceReady(&probeElapsed);
+        LogWriteRateLimited("probe_pull_check", 250, LogLevel::Info,
+                            "PROBE: PULL_CHECK armed=1 ready=%d elapsed=%llums eventSent=%d p2=%d p3=%d",
+                            ready ? 1 : 0, static_cast<unsigned long long>(probeElapsed),
+                            state::IsEventSent() ? 1 : 0, p2 != nullptr ? 1 : 0, p3 != nullptr ? 1 : 0);
+    }
+#endif
+
     if (p2 == nullptr || p3 == nullptr || state::IsEventSent()) return;
     uint64_t elapsed = 0;
     if (!state::IsForceReady(&elapsed)) return;
@@ -437,7 +459,16 @@ static uint8_t __fastcall hkCheckSuccess(int64_t p1) noexcept {
     state::CheckWatchdog("CHECK_SUCCESS");
 
     uint64_t elapsed = 0;
-    if (state::IsForceReady(&elapsed)) {
+    const bool ready = state::IsForceReady(&elapsed);
+#ifdef AF_DIAGNOSTICS
+    if (state::IsArmed()) {
+        LogWriteRateLimited("probe_check_success", 250, LogLevel::Info,
+                            "PROBE: CHECK_SUCCESS armed=1 orig=%u ready=%d elapsed=%llums",
+                            static_cast<unsigned>(orig), ready ? 1 : 0,
+                            static_cast<unsigned long long>(elapsed));
+    }
+#endif
+    if (ready) {
 #ifdef AF_DIAGNOSTICS
         if (state::ShouldLogCatch()) {
             const LogLevel level = state::TryClaimCatchLog() ? LogLevel::Info : LogLevel::Debug;
@@ -460,7 +491,16 @@ static uint8_t __fastcall hkGetResult(void* p1, void* p2) noexcept {
     state::CheckWatchdog("GET_RESULT");
 
     uint64_t elapsed = 0;
-    if (state::IsForceReady(&elapsed)) {
+    const bool ready = state::IsForceReady(&elapsed);
+#ifdef AF_DIAGNOSTICS
+    if (state::IsArmed()) {
+        LogWriteRateLimited("probe_get_result", 250, LogLevel::Info,
+                            "PROBE: GET_RESULT armed=1 orig=%u ready=%d elapsed=%llums",
+                            static_cast<unsigned>(orig), ready ? 1 : 0,
+                            static_cast<unsigned long long>(elapsed));
+    }
+#endif
+    if (ready) {
         if (p2 != nullptr) {
             uint64_t inner = 0;
             if (SafeRead(reinterpret_cast<const char*>(p2) + 0x30, inner) && inner != 0) {
@@ -513,9 +553,47 @@ const HookSpec kHookSpecs[] = {
     {"GET_RESULT", rva::kGetResult, reinterpret_cast<LPVOID>(&hkGetResult), reinterpret_cast<LPVOID*>(&oGetResult)},
 };
 
-}  // namespace
+// Installation is retried a bounded number of times with backoff: in the game
+// process MH_CreateHook/MH_EnableHook can fail transiently while other ASI
+// mods run their own thread-suspending hook installers at startup. Every
+// failed attempt is fully rolled back, and a completed enable is verified by
+// reading the patched target opcodes back before it is accepted.
+constexpr int kHookInstallMaxAttempts = 10;
+constexpr DWORD kHookInstallRetryDelaysMs[] = {150, 300, 600, 1000, 1500, 2000, 2000, 3000, 3000};
 
-bool InstallFishingHooks() {
+// True when every hooked target starts with a MinHook jump: E9 rel32, or EB
+// short jump when MinHook placed the rel32 relay above the target.
+bool HooksPatched(uintptr_t base) {
+    for (const HookSpec& spec : kHookSpecs) {
+        uint8_t opcode = 0;
+        if (!SafeRead(reinterpret_cast<const void*>(base + spec.rva), opcode)) return false;
+        if (opcode != 0xE9 && opcode != 0xEB) return false;
+    }
+    return true;
+}
+
+void RollbackHooks(uintptr_t base, size_t created, bool disableAll) {
+    if (disableAll) {
+        const MH_STATUS disableStatus = MH_DisableHook(MH_ALL_HOOKS);
+        if (disableStatus != MH_OK && disableStatus != MH_ERROR_DISABLED) {
+            LogWrite(LogLevel::Warn, "HOOK: cleanup MH_DisableHook(MH_ALL_HOOKS) returned %s",
+                     MH_StatusToString(disableStatus));
+        }
+    }
+    for (size_t i = 0; i < created; ++i) {
+        const MH_STATUS removeStatus = MH_RemoveHook(reinterpret_cast<LPVOID>(base + kHookSpecs[i].rva));
+        if (removeStatus != MH_OK) {
+            LogWrite(LogLevel::Warn, "HOOK: cleanup MH_RemoveHook failed name=%s status=%s", kHookSpecs[i].name,
+                     MH_StatusToString(removeStatus));
+        }
+    }
+    const MH_STATUS uninitStatus = MH_Uninitialize();
+    if (uninitStatus != MH_OK) {
+        LogWrite(LogLevel::Warn, "HOOK: cleanup MH_Uninitialize returned %s", MH_StatusToString(uninitStatus));
+    }
+}
+
+bool InstallFishingHooksOnce() {
     const uintptr_t base = GameBase();
     if (base == 0) {
         LogWrite(LogLevel::Error, "HOOK: game module base is not resolved; refusing to install hooks");
@@ -534,6 +612,7 @@ bool InstallFishingHooks() {
     const size_t hookCount = sizeof(kHookSpecs) / sizeof(kHookSpecs[0]);
     size_t created = 0;
     bool ok = true;
+    bool enableAttempted = false;
 
     for (size_t i = 0; i < hookCount; ++i) {
         const HookSpec& spec = kHookSpecs[i];
@@ -556,30 +635,19 @@ bool InstallFishingHooks() {
     }
 
     if (ok) {
+        enableAttempted = true;
         const MH_STATUS enableStatus = MH_EnableHook(MH_ALL_HOOKS);
         if (enableStatus != MH_OK) {
             LogWrite(LogLevel::Error, "HOOK: MH_EnableHook(MH_ALL_HOOKS) failed: %s", MH_StatusToString(enableStatus));
-            const MH_STATUS disableStatus = MH_DisableHook(MH_ALL_HOOKS);
-            if (disableStatus != MH_OK && disableStatus != MH_ERROR_DISABLED) {
-                LogWrite(LogLevel::Warn, "HOOK: cleanup MH_DisableHook(MH_ALL_HOOKS) returned %s",
-                         MH_StatusToString(disableStatus));
-            }
+            ok = false;
+        } else if (!HooksPatched(base)) {
+            LogWrite(LogLevel::Error, "HOOK: enable verification failed; not every target carries the detour jump");
             ok = false;
         }
     }
 
     if (!ok) {
-        for (size_t i = 0; i < created; ++i) {
-            const MH_STATUS removeStatus = MH_RemoveHook(reinterpret_cast<LPVOID>(base + kHookSpecs[i].rva));
-            if (removeStatus != MH_OK) {
-                LogWrite(LogLevel::Warn, "HOOK: cleanup MH_RemoveHook failed name=%s status=%s", kHookSpecs[i].name,
-                         MH_StatusToString(removeStatus));
-            }
-        }
-        const MH_STATUS uninitStatus = MH_Uninitialize();
-        if (uninitStatus != MH_OK) {
-            LogWrite(LogLevel::Warn, "HOOK: cleanup MH_Uninitialize returned %s", MH_StatusToString(uninitStatus));
-        }
+        RollbackHooks(base, created, enableAttempted);
         return false;
     }
 
@@ -594,6 +662,27 @@ bool InstallFishingHooks() {
              hookCount, rva::kInitEvent, rva::kSendEvent);
 #endif
     return true;
+}
+
+}  // namespace
+
+bool InstallFishingHooks() {
+    constexpr size_t kDelayCount = sizeof(kHookInstallRetryDelaysMs) / sizeof(kHookInstallRetryDelaysMs[0]);
+    for (int attempt = 1; attempt <= kHookInstallMaxAttempts; ++attempt) {
+        if (attempt > 1) {
+            const size_t delayIndex = static_cast<size_t>(attempt - 2) < kDelayCount
+                                          ? static_cast<size_t>(attempt - 2)
+                                          : kDelayCount - 1;
+            const DWORD delay = kHookInstallRetryDelaysMs[delayIndex];
+            LogWrite(LogLevel::Warn, "HOOK: install attempt %d/%d failed; retrying in %lums", attempt - 1,
+                     kHookInstallMaxAttempts, delay);
+            Sleep(delay);
+        }
+        if (InstallFishingHooksOnce()) return true;
+    }
+    LogWrite(LogLevel::Error, "HOOK: hook installation failed after %d attempts; mod inactive",
+             kHookInstallMaxAttempts);
+    return false;
 }
 
 }  // namespace af

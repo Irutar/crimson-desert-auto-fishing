@@ -61,6 +61,13 @@ bool GetModulePath(HMODULE module, std::wstring& out) {
     return true;
 }
 
+// A transient read failure of the game executable during launch (for example
+// a signature/AV scan holding the file) must not silently disable the mod, so
+// the read-only guard is retried a bounded number of times. Hooks are only
+// ever installed after a complete guard pass (fail closed).
+constexpr int kGuardMaxAttempts = 3;
+constexpr DWORD kGuardRetryDelayMs = 400;
+
 unsigned __stdcall WorkerMain(void*) {
     // Let the loader finish DllMain before touching the game image or MinHook.
     Sleep(200);
@@ -127,7 +134,13 @@ unsigned __stdcall WorkerMain(void*) {
     const uintptr_t gameBase = reinterpret_cast<uintptr_t>(game);
     g_gameBase.store(gameBase, std::memory_order_release);
 
-    if (!VerifyGameProfile(exePath, gameBase)) {
+    bool guardOk = false;
+    for (int attempt = 1; attempt <= kGuardMaxAttempts; ++attempt) {
+        guardOk = VerifyGameProfile(exePath, gameBase);
+        if (guardOk) break;
+        if (attempt < kGuardMaxAttempts) Sleep(kGuardRetryDelayMs);
+    }
+    if (!guardOk) {
         LogWrite(LogLevel::Error, "INIT: version guard refused this executable; no hooks installed");
         return 0;
     }

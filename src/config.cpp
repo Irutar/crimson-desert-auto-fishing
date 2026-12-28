@@ -17,7 +17,7 @@ constexpr size_t kMaxIniBytes = 64 * 1024;
 constexpr wchar_t kIniFileName[] = L"CrimsonDesertAutoFishing.ini";
 
 const char kDefaultIni[] =
-    "; Crimson Desert Auto-Fishing v0.1.0 - DIAGNOSTICS/TEST BUILD ONLY configuration\r\n"
+    "; Crimson Desert Auto-Fishing v2.07.03 - DIAGNOSTICS/TEST BUILD ONLY configuration\r\n"
     "; Not used by the consumer release build: the consumer ASI is zero-config and\r\n"
     "; zero-log (no INI is shipped, read, or created; logging is compiled out).\r\n"
     "; Used by the diagnostics build (dist\\diagnostics\\CrimsonDesertAutoFishing.asi),\r\n"

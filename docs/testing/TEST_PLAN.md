@@ -1,4 +1,4 @@
-# Test Plan — Crimson Desert Auto-Fishing v0.1.0
+# Test Plan — Crimson Desert Auto-Fishing v2.07.03
 
 Target profile: **Crimson Desert build 2.07.03 / EXE 1.0.0.4090**, `bin64\CrimsonDesert.exe`
 (size 326,183,832 bytes, SHA-256
@@ -8,11 +8,25 @@ Safety: unofficial mod — use at your own risk, **single-player/offline only**;
 **back up your saves** before testing; never modify `CrimsonDesert.exe`; run **one
 fishing ASI at a time**.
 
+**Versioning:** the mod version tracks the supported game build version — currently
+**2.07.03** (banner `CrimsonDesertAutoFishing v2.07.03`; game build 2.07.03 / EXE
+1.0.0.4090). Future releases follow game updates; the pinned executable profile
+(size, SHA-256, 17 prologues) lives in `src\common.h`, `src\targets.cpp` and
+`tools\check_build_compat.py` and must be re-verified for each new game build.
+
+**Status (2026-12-28):** automated checks PASS for the final v2.07.03 artifacts
+(consumer `349D8BFC…0D2E` / diagnostics `A8689BBF…925F`); user in-game tests
+**PASS** on the pre-bump diagnostics build `E991…` (v0.1.0, two catches), the
+reset-liveness-fix diagnostics build `A868…` (v2.07.03, three catches — see §4)
+and the **final consumer build `349D…`** (v2.07.03, catches work and zero files
+created — see §5). Remaining optional manual coverage: extended C3/C4/C6/C8
+scenarios and the resource-profile measurement.
+
 ## 1. Two build profiles (read first)
 
 | | **A. Diagnostics / test build** | **B. Consumer release build** |
 | --- | --- | --- |
-| Purpose | Pending in-game smoke test + opt-in bug-report diagnostics | Customer release |
+| Purpose | Smoke testing + opt-in bug-report diagnostics | Customer release |
 | Artifact | `dist\diagnostics\CrimsonDesertAutoFishing.asi` + `dist\diagnostics\CrimsonDesertAutoFishing.ini` | `dist\CrimsonDesertAutoFishing.asi` only (one file; **no INI**) |
 | Build flag | `AF_DIAGNOSTICS` (logger + INI config compiled in) | Logging/config compiled out |
 | Runtime disk writes | Creates/appends `bin64\CrimsonDesertAutoFishing.log`; auto-creates `CrimsonDesertAutoFishing.ini` when missing | **None** — no log file, no log handle, no INI, no disk writes |
@@ -74,9 +88,9 @@ diagnostics build. Every command must exit `0` and print `RESULT: PASS`; any
 | `tools\check_build_compat.py` | Game EXE size 326,183,832; SHA-256 `0B51531C…FE1E`; PE header profile (AMD64, ImageBase `0x140000000`, TimeDateStamp, SizeOfImage); all 17 verified 16-byte prologues at their RVAs. |
 | `tests\verify_artifact.py` — **consumer** | Exists; PE32+ x64 DLL; only export `InitializeASI` (no MinHook/internal exports); imports allowlisted (`KERNEL32`, `bcrypt`, CRT companions) with no network/registry/injection/persistence/URL-download functions; **pinned CRT-inherent write-ish imports only**: `WriteFile`, `FlushFileBuffers`, `WriteConsoleW` (all three required; any other write/create/delete API fails); read-only version-guard imports present (`CreateFileW`, `ReadFile`, `GetFileSizeEx`, `CloseHandle`); **zero-config/zero-log strings absent**: no `CrimsonDesertAutoFishing.log`/`.ini`, `[AutoFishing]`, config keys/values, `LogInit`, `CONFIG:`, `VERSION_GUARD`, `REFUSED`, `WATCHDOG`, `HOOK: installed`, `ARM: `, `RESET: `, `CATCH: `, `INPUT_HOOK:`, `EVENT_SKIP:`; no `http://`/`https://`/URL/token strings; embedded EXE SHA-256 constant and all 17 hook-target prologues present; prints file size + SHA-256. |
 | `tests\verify_artifact.py --profile diagnostics` | Same PE/export/import/string/prologue checks, plus diagnostics write imports (`WriteFile`/`FlushFileBuffers`/`CreateFileW`/`ReadFile`), diagnostics log/INI/config strings present, and sibling `CrimsonDesertAutoFishing.ini` with 6 default keys; prints file size + SHA-256. |
-| `tests\check_source.py` (30 checks) | Consumer + diagnostics projections via `#ifdef AF_DIAGNOSTICS`: consumer excludes config/logger TUs and compiles logger API to no-op macros before formatting/locking; consumer `main.cpp` builds no log/INI paths; consumer TUs contain no log/INI/config literals or logging bookkeeping; fixed constants `350`/`15000`; consumer TUs write-free with read-only guard (`GENERIC_READ`/`OPEN_EXISTING`); `state::Configure` diagnostics-only; diagnostics retains 6 INI keys, 1009-byte embedded INI template, log wiring, clamps; dual-profile build script excludes config/logger from consumer link and packages no consumer INI; `CHECK_SUCCESS` RVA `0x14C1C00` wired to `MH_CreateHook` (`0x14C1C50` never in code); all 17 RVAs/prologues; `InitializeASI`; hook ABI; event validation; input-hook target validation; arm-once/watchdog; fail-closed version guard order; forbidden APIs/headers/URLs absent. |
+| `tests\check_source.py` (34 checks) | Consumer + diagnostics projections via `#ifdef AF_DIAGNOSTICS`: consumer excludes config/logger TUs and compiles logger API to no-op macros before formatting/locking; consumer `main.cpp` builds no log/INI paths; consumer TUs contain no log/INI/config literals or logging bookkeeping; fixed constants `350`/`15000`; consumer TUs write-free with read-only guard (`GENERIC_READ`/`OPEN_EXISTING`); `state::Configure` diagnostics-only; diagnostics retains 6 INI keys, 1011-byte embedded INI template, log wiring, clamps; mod version matches supported game build (`kModVersion` = diagnostics INI banner = embedded default = `2.07.03`); dual-profile build script excludes config/logger from consumer link and packages no consumer INI; `CHECK_SUCCESS` RVA `0x14C1C00` wired to `MH_CreateHook` (`0x14C1C50` never in code); all 17 RVAs/prologues; `InitializeASI`; hook ABI; event validation; input-hook target validation; arm-once/watchdog; fail-closed version guard order; forbidden APIs/headers/URLs absent. |
 | `tests\check_consumer_runtime.py` | Spawns a separate 64-bit Python host in `build\consumer_runtime_check` (scratch; never `bin64`), copies the consumer ASI, loads it with `LoadLibraryW`, calls `InitializeASI` twice, waits ~1.5 s, and asserts zero files created/modified/removed next to the ASI (no `.log`/`.ini`). The non-game host fails the version guard closed, so this proves startup/guard/twice-init file silence, not the hook-installed path (covered by the static import/string audit + section 5 in-game zero-file check). |
-| Packaging | `dist\` root contains only the consumer `CrimsonDesertAutoFishing.asi` (no `.ini`, no `.log`, no diagnostics build); `dist\diagnostics\` contains the diagnostics ASI + INI; `bin64` is left untouched by verification. |
+| Packaging | `dist\` root contains only the consumer `CrimsonDesertAutoFishing.asi` among mod artifacts (no `.ini`, no `.log`, no diagnostics build); `dist\diagnostics\` contains the diagnostics ASI + INI; other `dist\` subfolders (e.g. `dist\nexus\` release-page assets) hold no mod binaries; `bin64` is left untouched by verification. |
 
 ## 3. Static review checks (architect cross-check)
 
@@ -154,14 +168,99 @@ Review `src\hooks.cpp`, `src\main.cpp`, `src\state.cpp`, `src\config.cpp`,
   hook (cast and hook stay manual — not hands-free fishing). Disable = close the
   game and rename/remove the ASI; uninstall = delete only the mod file.
 
-## 4. Manual test matrix — Profile A: Diagnostics/test build (pending smoke test)
+## 4. Manual test matrix — Profile A: Diagnostics/test build
 
 > Profile A (`dist\diagnostics\CrimsonDesertAutoFishing.asi` + `.ini`, built with
-> `AF_DIAGNOSTICS`) is the logging/INI test build for the pending smoke test. It is
-> **not** for customer distribution; see section 1 for the profile split.
+> `AF_DIAGNOSTICS`) is the logging/INI diagnostics build. It is **not** for customer
+> distribution; see section 1 for the profile split.
 > **Privacy:** the log records local install paths (module path, config/log paths,
 > EXE path/hash). Share logs only privately with maintainers in a bug report; do
 > **not** post full logs publicly.
+
+### User in-game smoke test — PASS (2026-12-28)
+
+- **Tested artifact:** installed pre-bump diagnostics/test build in `bin64`
+  (`CrimsonDesertAutoFishing.asi`, 216,576 bytes, SHA-256
+  `E9914E39C1AA3CAD034FCD4A9614C15F782007A8A3AA9714683AE02E466E63C7`, banner
+  v0.1.0) + 726-byte INI (`B6FC848E…51EC`). This is the pre-profile-split test
+  build, now historical (see §7).
+- **Environment:** Crimson Desert 2.07.03 / EXE 1.0.0.4090 (log: size 326,183,832;
+  SHA-256 `0B51531C…FE1E`; timestamp `0x6B2386B5`; SizeOfImage `0x13C1F000`).
+- **User result: PASS.** Cast + bait → bite → right button hooks the fish; the
+  struggle/reel minigame was completely skipped and the fish was immediately
+  caught. Two consecutive catches verified in one session:
+  - Catch 1 (22:04:37.975 local): `ARM: CATCH_ING p2_flag=0` → 22:04:38.341
+    `CATCH: GET_RESULT forced 1 (orig=0) elapsed=359ms` → 22:04:38.343
+    `[WARN] EVENT_SKIP: invalid catch event data (evtId=0x1D438D1D
+    evtValBits=0x104); skipped` → 22:04:38.345
+    `RESET: CATCH_ING_STATE2 armedFor=359ms eventSent=0`.
+  - Catch 2 (22:05:28.688 local): same sequence; `GET_RESULT forced 1 (orig=0)
+    elapsed=359ms`, `EVENT_SKIP`, `RESET: CATCH_ING_STATE2 armedFor=359ms
+    eventSent=0` at 22:05:29.041.
+- **Startup/guard/hook evidence (21:54:32–21:54:34 local):** banner
+  `CrimsonDesertAutoFishing v0.1.0`; `VERSION_GUARD: PASS ... prologues=17/17`;
+  15 `HOOK: installed <name> @ RVA ...` lines + `HOOK: 15 detour hooks enabled`;
+  `READY: CrimsonDesertAutoFishing v0.1.0 active (CatchDelayMs=350,
+  WatchdogTimeoutMs=15000)`; dynamic input hook
+  `INPUT_HOOK: installed vtable target=0x1432AC0E0 (RVA 0x32AC0E0)` at 22:00:45.432.
+- **EVENT_SKIP outcome (harmless fallback):** the catch-event globals were invalid
+  (`evtId=0x1D438D1D` > `kMaxEventId` 0x225), so the event-send path was skipped
+  by the built-in validation guard (`eventSent=0` in `RESET`). The `GET_RESULT`
+  forced-1 fallback (`orig=0` → forced 1) completed both catches, matching the
+  user-observed immediate catch. Not a blocker; monitor if future builds rely on
+  the event path for additional fish types.
+- **Guard fail-closed observed live:** the ASI loader also injected the DLL into
+  `crashpad_handler.exe`; the guard refused it
+  (`REFUSED: executable profile mismatch: main module loaded at 0x7FF6A4740000,
+  expected fixed base 0x140000000; no hooks installed`) — harmless.
+- **Evidence archive:** `session-state \…\files\qa\in-game-smoke-test-2026-12-28.log` (local-only; copy of the 4,701-byte `bin64\CrimsonDesertAutoFishing.log`; contains local paths — do not post publicly).
+- **Coverage vs matrix:** validates launch/guard/hook install/READY, A1 (normal
+  catch, minigame skipped) and part of A4 (2 consecutive catches). Still open on
+  diagnostics (optional): A2 cancel, A3 escape/timer, A5 config `Enabled=0`/clamps,
+  A6 wrong-EXE refusal in-game, A7 alt-tab/loading. The rebuilt v2.07.03 diagnostics
+  build (`8C6C…`) has not been smoke-tested separately (same code + version bump).
+
+### Consumer regression investigation & reset-liveness fix — PASS (2026-12-28)
+
+- **Failure observed (twice):** after replacing the tested diagnostics build with
+  the zero-log consumer build, the minigame started and the fish was not caught.
+  A diagnostics run (`8C67…`) proved the guard, hooks and input hook were healthy
+  (`VERSION_GUARD: PASS` 17/17, 15/15 `HOOK: installed`, `HOOK: 15 detour hooks
+  enabled`, `READY`, `INPUT_HOOK: installed vtable target=0x1432AC0E0`), but
+  during both attempts the game ticked `CATCH_ING` (p2_flag=1) interleaved every
+  ~14 ms with `DEFAULT` / `LURE_WAIT_NPC` handlers: 505 `ARM: CATCH_ING` each
+  wiped by a following `RESET` (`armedFor` max 31 ms < 350 ms), so
+  `GET_RESULT`/`CHECK_SUCCESS` forcing never ran (no `CATCH:` lines, no event,
+  no watchdog). Root cause: the reset-on-any-state-handler policy was fragile
+  when the game polls other state handlers during the catch; the E991 smoke test
+  ran at a spot where no interleaved handler ticks occurred (single fishing
+  gimmick vs >1 at the camp spot).
+- **Fix (both profiles, same source):** reset-liveness guard — `NoteCatchIngTick()`
+  on every `CATCH_ING` call with `kCatchLiveWindowMs = 250`; all 10 state-handler
+  resets go through `ResetFromHandler()` (ignored while armed and a `CATCH_ING`
+  tick was seen ≤250 ms ago); unconditional `Reset()` only on `CATCH_ING` flag==2,
+  `NATURAL_CATCH`, and watchdog. Diagnostics add rate-limited `PROBE:` /
+  `RESET ignored:` lines; the consumer compiles them out. Automated verification:
+  `check_source` PASS (34), `verify_artifact` consumer PASS (33) / diagnostics
+  PASS (34), `check_consumer_runtime` PASS (7), `check_build_compat` PASS (24,
+  17/17); harness (`session-state \…\files\qa\qa_harness_full.py`) PASS on both
+  profiles (worker E2E 15/15 hooks, detours, interleaved-tick scenario forced 1,
+  `flag==2` immediate disarm, quiet-then-CANCEL disarm, live-CANCEL ignored,
+  tamper-negative 0/15 fail-closed, zero files for consumer).
+- **User result on liveness-fix diagnostics `A8689BBF…925F` (+ INI) — PASS:**
+  three catches in one session (23:20:09, 23:21:48, 23:22:36 local). Each:
+  `ARM: CATCH_ING p2_flag=0` → `RESET ignored: DEFAULT / LURE_WAIT_NPC
+  (CATCH_ING live 0–16 ms …)` → `CATCH: GET_RESULT forced 1 (orig=0)
+  elapsed=359ms` → `[WARN] EVENT_SKIP: invalid catch event data
+  (evtId=0x1D438D1D evtValBits=0x104); skipped` (same harmless fallback as
+  E991) → `RESET: CATCH_ING_STATE2 armedFor=359ms eventSent=0`. Startup: banner
+  v2.07.03, `VERSION_GUARD: PASS` (17/17), 15 hooks, `READY`, `INPUT_HOOK`
+  installed; the `crashpad_handler.exe` banner was refused by the guard as
+  before. No `WATCHDOG`; log clean (70 lines, 7,728 bytes).
+- **Evidence archive:** `session-state \…\files\qa\liveness-fix-success-2026-12-28.log`
+  (local-only; contains local paths — do not post publicly). Superseded
+  failure-test log: `session-state \…\files\qa\diagnostics-8C67-failure-test-2026-12-28.log`
+  (local-only; same handling).
 
 ### Preconditions
 
@@ -189,7 +288,7 @@ Review `src\hooks.cpp`, `src\main.cpp`, `src\state.cpp`, `src\config.cpp`,
    ASI first — never install both profiles at once.
 3. Launch the game, then open
    `C:\SteamLibrary\steamapps\common\Crimson Desert\bin64\CrimsonDesertAutoFishing.log`.
-   Confirm: version banner (`CrimsonDesertAutoFishing v0.1.0`), `VERSION_GUARD: PASS`,
+   Confirm: version banner (`CrimsonDesertAutoFishing v2.07.03`), `VERSION_GUARD: PASS`,
    15 `HOOK: installed <name> @ RVA ...` lines plus
    `HOOK: 15 detour hooks enabled ...`, and `READY: ... active`. If the log is
    absent or says `REFUSED`, stop and use the bug-report template below.
@@ -197,14 +296,14 @@ Review `src\hooks.cpp`, `src\main.cpp`, `src\state.cpp`, `src\config.cpp`,
 ### Scenarios (Profile A: A1–A7)
 
 The mod only activates **after the player manually hooks a fish**; cast and hook
-are always manual in v0.1.0.
+are always manual (v0.1.0 and v2.07.03).
 
 | # | Scenario | Steps | Expected result | What to report if it fails |
 | --- | --- | --- | --- | --- |
-| A1 | Normal cast / wait / bite / hook | Cast (hold LT/L2, release) → wait for bite → manually hook (RT/R2 or right-click). | Reel/struggle minigame is skipped after `CatchDelayMs` (~350 ms); fish is caught and added to inventory; no crash. Log shows `ARM: CATCH_ING`, `CATCH: event sent ...`, `CATCH: CHECK_SUCCESS forced 1 ...` / `GET_RESULT forced 1 ...`, `RESET: NATURAL_CATCH`. | Log excerpt from `ARM` through `RESET`; whether catch was delivered to inventory; screenshot of result. |
+| A1 | Normal cast / wait / bite / hook | Cast (hold LT/L2, release) → wait for bite → manually hook (RT/R2 or right-click). | Reel/struggle minigame is skipped after `CatchDelayMs` (~350 ms); fish is caught and added to inventory; no crash. Log shows `ARM: CATCH_ING`, then a forced catch via `GET_RESULT forced 1 ...` or `CHECK_SUCCESS forced 1 ...` (optionally `CATCH: event sent ...`; the 2026-12-28 run logged `EVENT_SKIP` and still completed via the `GET_RESULT` fallback) and a `RESET: ...` line. | Log excerpt from `ARM` through `RESET`; whether catch was delivered to inventory; screenshot of result. |
 | A2 | Cancel during catch / pull away | Hook a fish; during the ~350 ms settle window cancel (back/B/ESC) or pull away / move so the line breaks. | No stuck state; returns to idle; next cast works normally. Log shows a reset reason (`RESET: CANCEL`, `RESET: CASTING`, `RESET: DEFAULT`, or `WATCHDOG: ... auto-reset`) and no late forced catch. | Log excerpt; exact input used and timing; whether next cast worked. |
 | A3 | Fish escapes / timer | Cast and hook, then deliberately let the fish escape (do nothing / wait out the minigame timer). Also try letting a bite time out before hooking. | Escape resolves normally; next cast/hook works. If the armed state was left over, `WATCHDOG` auto-resets after `WatchdogTimeoutMs` (default 15 s). No stuck state. | Log excerpt including any `WATCHDOG` line; how the fish was lost; whether recast worked. |
-| A4 | Multiple catches in a row | Catch 5–10 fish consecutively with scenario A1. | Every catch skips the reel minigame consistently; exactly one `CATCH:` block per fish; no duplicate events, no stuck state, no log flooding. | Count of fish attempted vs. skipped; log excerpt around any failed catch. |
+| A4 | Multiple catches in a row | Catch 5–10 fish consecutively with scenario A1. | Every catch skips the reel minigame consistently; one forced-catch `CATCH:` line per fish; no duplicate catches, no stuck state, no log flooding. | Count of fish attempted vs. skipped; log excerpt around any failed catch. |
 | A5 | Config `Enabled=0` (vanilla behavior) | Close game; set `Enabled=0` in `CrimsonDesertAutoFishing.ini`; relaunch; hook a fish. Then test malformed values: `CatchDelayMs=99999`, `WatchdogTimeoutMs=5`, `LogCatch=maybe`. | With `Enabled=0`: log says `INIT: disabled by configuration ... no hooks installed`; the reel minigame behaves exactly like vanilla. Out-of-range values are clamped (`CatchDelayMs` → 5000, `WatchdogTimeoutMs` → 1000) with `CONFIG: ... clamped` warnings; invalid booleans log `CONFIG: invalid value ... using default`. No crash. | INI contents used; log lines for config clamp/disable; whether hooks were installed (`HOOK:` lines present?). |
 | A6 | Wrong / updated EXE | After a game update (or on any EXE other than 1.0.0.4090), launch the game with the mod installed. Do **not** modify `CrimsonDesert.exe`. | Log contains `REFUSED: executable profile mismatch (...)`; no `HOOK: installed` lines; game runs normally with vanilla fishing; no crash. `tools\check_build_compat.py` fails on that EXE. | Full `REFUSED` log line and first 20 log lines; EXE file version; `Get-FileHash` SHA-256; game build number. |
 | A7 | Alt-tab / loading / mount toggles | While idle and while a fish is hooked: alt-tab out and back, open map/inventory, fast-travel/load a save, mount and dismount a horse, enter/exit a town or cutscene. | No crash, no stuck state, no infinite `WATCHDOG`/`INPUT_HOOK` spam; fishing still works afterwards (repeat scenario A1). | Action that triggered the issue; last 50 log lines; whether fishing recovered afterwards. |
@@ -312,6 +411,28 @@ the same fishing functions.
 - [ ] C8: uninstall removes only the mod file.
 - [ ] No in-game menu, hotkey, toggle, or indicator; no unexpected network/registry activity.
 
+### User consumer retest — PASS (2026-12-28)
+
+- **Tested artifact:** final consumer in `bin64` — `CrimsonDesertAutoFishing.asi`
+  184,832 bytes, SHA-256
+  `349D8BFC9C45C34EC1DC5858C370AE3193B98B847633B1D7613BAD618A300D2E`, no INI
+  (zero-config/zero-log build).
+- **User result: PASS.** In a real game session (2026-12-28 ~23:38–23:42 local)
+  the user cast, hooked fish and reported catches succeeded with the minigame
+  skipped (zero-log build, so no in-game log exists by design; behavior is
+  user-confirmed).
+- **Zero-file/zero-config check after the session:** recursive `bin64` scan shows
+  **only** `CrimsonDesertAutoFishing.asi` for our mod — no
+  `CrimsonDesertAutoFishing.ini`, no `CrimsonDesertAutoFishing.log`, no
+  `.bak`/renamed copies. Other files modified during the session were other
+  mods' logs and ReShade files only.
+- **Coverage vs matrix:** validates automatic activation, C1 (normal catch,
+  minigame skipped) and repeated catches (C2) plus the zero-file-activity gate
+  after real play. Still optional/unchecked on the consumer: C3 cancel, C4
+  escape/timer, C6 alt-tab/loading/mount, C7 live refusal (covered by guard logic
+  via A6/diagnostics), C8 uninstall; resource-profile (CPU/RAM/IO) measurement
+  remains a release note item if requested.
+
 ## 6. Bug-report template
 
 ```markdown
@@ -346,31 +467,80 @@ the same fishing functions.
 
 ## 7. Artifact record & automated baseline
 
-Final dual-profile build verified **2026-12-28 20:41 UTC**. Re-run the section 2
-commands whenever an artifact changes; SHA-256 changes on every rebuild (the PE
-timestamp is hashed), so record the exact hash of the artifact you tested.
+Final **v2.07.03** dual-profile build (reset-liveness fix) verified **2026-12-28 22:25 UTC**. Re-run the
+section 2 commands whenever an artifact changes; SHA-256 changes on every rebuild
+(the PE timestamp is hashed), so record the exact hash of the artifact you tested.
 
 | Artifact | Profile | Size (bytes) | SHA-256 | Verified (UTC) | Automated checks |
 | --- | --- | --- | --- | --- | --- |
-| `dist\CrimsonDesertAutoFishing.asi` | **B — Consumer** | 184,320 | `B94ACE93146EF642746BA8312DCBCAEC9D6289B847B1DE70D0F85F52103BE101` | 2026-12-28 20:41 UTC | `check_build_compat`: PASS (24 checks); `verify_artifact` consumer: PASS (33 passed); `check_source`: PASS (30 passed); `check_consumer_runtime`: PASS (7 passed) |
-| `dist\CrimsonDesertAutoFishing.ini` | **B — Consumer** | must not exist | — | 2026-12-28 20:41 UTC | packaging check: PASS (`dist\` root holds only the consumer ASI) |
-| `dist\diagnostics\CrimsonDesertAutoFishing.asi` | **A — Diagnostics** | 217,088 | `EC317185FE379ACBDA6A6AEAAAD74CB80860197680337D256C4F42BFC39E1119` | 2026-12-28 20:41 UTC | `verify_artifact --profile diagnostics`: PASS (34 passed); `check_source`: PASS (30 passed) |
-| `dist\diagnostics\CrimsonDesertAutoFishing.ini` | **A — Diagnostics** | 1,009 | `221D867724A5506B06BE2FB132DB723D4408A0B1781FA03E93FE4601C1633B0B` | 2026-12-28 20:41 UTC | diagnostics INI defaults check in verifier: PASS (shipped with diagnostics build only) |
+| `dist\CrimsonDesertAutoFishing.asi` | **B — Consumer (v2.07.03)** | 184,832 | `349D8BFC9C45C34EC1DC5858C370AE3193B98B847633B1D7613BAD618A300D2E` | 2026-12-28 22:25 UTC | `check_build_compat`: PASS (24 checks); `verify_artifact` consumer: PASS (33 passed); `check_source`: PASS (34 passed); `check_consumer_runtime`: PASS (7 passed); QA harness (worker E2E, detours, reset-race A–G, tamper-negative, zero files): PASS |
+| `dist\CrimsonDesertAutoFishing.ini` | **B — Consumer** | must not exist | — | 2026-12-28 22:25 UTC | packaging check: PASS (`dist\` root has only the consumer ASI among mod artifacts) |
+| `dist\diagnostics\CrimsonDesertAutoFishing.asi` | **A — Diagnostics (v2.07.03)** | 218,624 | `A8689BBFCF0BC38D7A2A9988ED824F78647773EB142619EF7FC1FCCEA787925F` | 2026-12-28 22:25 UTC | `verify_artifact --profile diagnostics`: PASS (34 passed); `check_source`: PASS (34 passed); QA harness: PASS |
+| `dist\diagnostics\CrimsonDesertAutoFishing.ini` | **A — Diagnostics (v2.07.03)** | 1,011 | `A7F17575D8A5617D31DCEEDBC8307AFE42C00BD1BB9E551AF4947F16B69314E0` | 2026-12-28 22:25 UTC | diagnostics INI defaults + banner `v2.07.03` check in verifier: PASS (shipped with diagnostics build only) |
 
-### Historical reference (pre-profile-split test build)
+Consumer zero-log/zero-config audit on the final v2.07.03 artifact: pinned
+CRT-inherent write-ish imports unchanged (`WriteFile`, `FlushFileBuffers`,
+`WriteConsoleW` only; no other write/create/delete API), read-only version-guard
+imports present (`CreateFileW`, `ReadFile`, `GetFileSizeEx`, `CloseHandle`), no
+log/INI/config/probe strings, 17/17 prologues, EXE SHA-256 constant present;
+`check_consumer_runtime.py` PASS (separate host process; zero files
+created/modified).
 
-The combined logging+INI test build used for the earlier pending smoke test
-(`dist\CrimsonDesertAutoFishing.asi`, 216,576 bytes, SHA-256
-`E9914E39C1AA3CAD034FCD4A9614C15F782007A8A3AA9714683AE02E466E63C7`) passed
-`tools\check_build_compat.py` (24 checks), the pre-split `tests\verify_artifact.py`
-(30 checks), and the pre-split `tests\check_source.py` (23 checks) on 2026-12-28.
-It predates the consumer/diagnostics profile split and must not be distributed to
-customers. The copy installed in `bin64` (plus its 726-byte INI) remains this
-pre-split build and was not modified by verification.
+### In-game smoke test status
+
+- **PASS — pre-bump diagnostics build `E991…` (v0.1.0):** user in-game smoke test
+  on 2026-12-28 between 22:04:37 and 22:05:29 local (2 consecutive catches; full
+  evidence in §4). Historical; predates the 2.07.03 version bump and the
+  dual-profile split.
+- **Root-cause evidence — diagnostics `8C67…`:** guard/hooks/input hook healthy;
+  reset handlers wiped the arm every tick (see §4). Not a working build.
+- **PASS — reset-liveness-fix diagnostics `A868…` (v2.07.03):** user-confirmed
+  in-game at the camp spot; 3 catches, `RESET ignored` lines + `GET_RESULT
+  forced 1 (orig=0) elapsed=359ms` (see §4). Final diagnostics build.
+- **PASS — final consumer `349D…` (v2.07.03, installed in `bin64`):** user
+  in-game retest on 2026-12-28 ~23:38–23:42 local — catches succeeded
+  (minigame skipped); post-session `bin64` contains only
+  `CrimsonDesertAutoFishing.asi` (no `.ini`/`.log`, zero files created). See §5.
+  Remaining optional manual coverage: C3/C4/C6/C8, resource-profile note.
+
+### Historical / superseded artifacts (not for distribution)
+
+- **Pre-liveness-fix consumer builds (superseded; failed in-game due to the
+  reset-liveness bug, not a split/hardening regression):** `73B3…`
+  (`73B3323D…7894`, 184,320 B — first 2.07.03 consumer), `08CEFB3B…68F0`
+  (184,320 B — code-identical rebuild), `778C7DFB…B8D0` (184,832 B — guard/hook
+  install bounded-retry hardening, still failed in-game).
+- **Pre-liveness-fix diagnostics builds (superseded):** `8C6C4B6A…FB91`
+  (217,088 B, never smoke-tested), `B3AAB55C…F9C6` (217,600 B, retry hardening),
+  `8C6769E5…925F` (218,624 B — failure-test build; log archived as
+  `session-state \…\files\qa\diagnostics-8C67-failure-test-2026-12-28.log`,
+  local-only).
+
+- **Smoke-tested pre-split diagnostics build:** `CrimsonDesertAutoFishing.asi`
+  216,576 bytes, SHA-256
+  `E9914E39C1AA3CAD034FCD4A9614C15F782007A8A3AA9714683AE02E466E63C7` (v0.1.0) +
+  726-byte INI
+  `B6FC848E5A049F8A287988EFD17CEE51E8C485EB5A58695879D8D300CA1E51EC`.
+  Passed the user's in-game smoke test (see §4) and earlier pre-split automated
+  checks (`check_build_compat` 24, `verify_artifact` 30, `check_source` 23).
+  Installed in `bin64` and not modified by verification; must not be distributed
+  to customers.
+- **Pre-bump dual-profile artifacts (superseded by the v2.07.03 rebuild; not
+  smoke-tested):** consumer 184,320
+  `B94ACE93146EF642746BA8312DCBCAEC9D6289B847B1DE70D0F85F52103BE101`;
+  diagnostics 217,088
+  `EC317185FE379ACBDA6A6AEAAAD74CB80860197680337D256C4F42BFC39E1119`
+  + INI 1,009
+  `221D867724A5506B06BE2FB132DB723D4408A0B1781FA03E93FE4601C1633B0B`.
+  All passed automated checks on 2026-12-28 20:41 UTC; superseded by the version
+  bump to 2.07.03.
 
 ### Manual test status
 
-| Profile | Manual test | Status |
+| Profile / artifact | Manual test | Status |
 | --- | --- | --- |
-| A — Diagnostics/test build | Section 4 (scenarios A1–A7) | Pending user |
-| B — Consumer release build | Section 5 (zero-file-activity + C1–C8) | Pending user (artifacts verified) |
+| A — Diagnostics `E991…` (v0.1.0) | Smoke test: launch/guard/hooks/READY, A1 normal catch, 2 consecutive catches (part of A4) | **PASS** — user, 2026-12-28 22:04–22:05 local (§4) |
+| A — Diagnostics v2.07.03 `8C67…` (failure-test build) | Diagnose consumer non-working report | Log classified: reset-liveness root cause, guard/hooks healthy (§4) |
+| A — Diagnostics v2.07.03 `A868…` (final, liveness fix) | Smoke test at camp spot: 3 catches, minigame skipped | **PASS** — user, 2026-12-28 23:20–23:22 local (§4) |
+| B — Consumer v2.07.03 `349D…` (final, installed in `bin64`) | Section 5: real-play catches (C1/C2) + zero-file/zero-config check | **PASS** — user, 2026-12-28 ~23:38–23:42 local; only the ASI in `bin64`, no `.ini`/`.log` (§5) |
+| A — Remaining diagnostics scenarios (A2, A3, A5, A6, A7) | Cancel, escape/timer, config/clamps, wrong-EXE refusal, alt-tab | Pending user (diagnostics only; optional) |

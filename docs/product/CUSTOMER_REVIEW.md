@@ -6,7 +6,9 @@
 | Date | 2026-12-28 |
 | Initial review snapshot | v0.1.0 test build / source tree; installed test ASI is 216,576 bytes; in-game smoke test had not been run at initial review |
 | Post-implementation review | 2026-12-28 — consumer artifact `dist\CrimsonDesertAutoFishing.asi`, 184,320 bytes, SHA-256 `B94ACE93146EF642746BA8312DCBCAEC9D6289B847B1DE70D0F85F52103BE101`; see §10 |
-| Verdict | **Consumer release: NOT APPROVED.** Post-implementation, the consumer build is **approved for user smoke test/retest only**; release remains blocked pending user tests, in-game zero-file/resource audit, release packaging, and final customer-advocate sign-off (see §10). |
+| Final pre-release review (v2.07.03) | 2026-12-28 — consumer ASI `73B3323D…A437894` (184,320 B), release ZIP `59778A17…A5A8` (102,384 B), Nexus artwork reviewed; see §11 |
+| Historical pre-publish snapshot (superseded) | 2026-12-28 — consumer ASI `349D8BFC…0D2E` (184,832 B), DMM ZIP `62B5AADE…5EE2` (98,100 B), intermediate manual ZIP `1F5E20D1…72B4` (103,717 B), diagnostics `A8689BBF…` reset-liveness PASS; see §12 history |
+| Verdict | **Consumer release: FINAL SIGN-OFF — APPROVED FOR PUBLICATION (current controlling verdict).** G4 consumer retest passed on `349D8BFC…` (catches work; zero-file activity confirmed); release wording, AI disclosure, DMM/manual archive contents, and rebuilt manual ZIP **104,055 B `B3CF1E63…D6AD`** are verified; all earlier stage must-fixes resolved. Publication remains subject to security-gate approval and the user's GitHub release/Nexus upload of the exact verified snapshot. All earlier verdicts (§10–§12 stage notes) are historical and superseded by the §12 FINAL SIGN-OFF. |
 
 ## 1. Role charter
 
@@ -157,9 +159,11 @@ If a consumer kill switch is later proven necessary, the only acceptable fallbac
 - **F10 [Medium] — Keep the version guard, but measure and document its cost.** It reads/hashes the full 326 MB EXE once per launch and fails closed to vanilla on a game patch. That is the right customer behavior; record the startup cost in the resource budget and explain the silent no-op after updates.
 - **F11 [Medium] — Current test log is unbounded and path-revealing.** Append-only with no rotation and install paths in startup lines. Acceptable for the pending smoke test only; do not ship it. If a diagnostics build is offered, cap log size, avoid per-line flushes, and make the opt-in explicit.
 
-## 10. Post-implementation review — 2026-12-28
+## 10. Post-implementation review — 2026-12-28 (historical — superseded)
 
-**Verdict: APPROVED for user smoke test / consumer retest only. NOT APPROVED for consumer release.** The original consumer-build findings are resolved or scoped; final release sign-off is withheld only for genuinely open gates: pending user tests, in-game zero-file/resource measurements, consumer-only packaging, and final sign-off on the exact tested artifact.
+> **Historical record only — superseded by §11 and the §12 FINAL SIGN-OFF; not current release state.**
+
+**Historical verdict (not current state; superseded by §11 and the §12 FINAL SIGN-OFF): APPROVED for user smoke test / consumer retest only. NOT APPROVED for consumer release at that stage.** The original consumer-build findings are resolved or scoped; final release sign-off is withheld only for genuinely open gates: pending user tests, in-game zero-file/resource measurements, consumer-only packaging, and final sign-off on the exact tested artifact.
 
 ### Verified evidence (read-only review)
 
@@ -203,3 +207,70 @@ If a consumer kill switch is later proven necessary, the only acceptable fallbac
 4. Produce the consumer-only release archive (G8) and verify it contains only `CrimsonDesertAutoFishing.asi` (+ LICENSE/README as chosen), with no `dist\diagnostics\`, INI, or logs.
 5. Final **customer-advocate sign-off** on the exact tested artifact + README/package; any subsequent code/docs/product change requires fresh review per §1. No new logging, config options, hotkey, or indicator may enter the consumer build.
 6. Optional cleanup (not a release artifact blocker): update the stale GitHub issue #3 text via the approved `request-text` flow; Git/security-gate approvals remain outside customer-advocate scope.
+
+## 11. Pre-release review — v2.07.03 + artwork — 2026-12-28 (historical — superseded)
+
+> **Historical record only — superseded by the §12 FINAL SIGN-OFF; not current release state.**
+
+**Historical verdict (not current state; superseded by the §12 FINAL SIGN-OFF): APPROVED FOR CONSUMER RETEST; CONDITIONAL RELEASE APPROVAL at that stage.** The v2.07.03 consumer build, release docs, package layout, and artwork were customer-ready in substance. Publication remains gated on the user's quick consumer retest on the exact installed ASI, the in-game zero-file/resource budget, final status/docs refresh, rebuilding the ZIP after release-status text is final, and final hash/package sign-off.
+
+### Artwork verdict: APPROVED — no must-fix
+
+- Viewed both actual PNGs: banner **1280×720** RGB and icon **512×512** RGB. Original vector/clay-diorama fishing illustration; no game art, official logos, or misleading third-party assets.
+- Banner hierarchy is clear at full size and thumbnail: title, “Hook the fish. Skip the minigame.”, “REEL MINIGAME SKIPPED / You still cast & hook — caught in ~350 ms”, version `v2.07.03 · Game build 2.07.03`, feature chips, and the “Fan-made · Not affiliated with Pearl Abyss” disclaimer. Icon is legible with dominant “AUTO-FISHING” title and “YOU HOOK · SKIP THE REEL · ~350 ms”; warm clay palette contrasts well with the teal water.
+- No misleading hands-free claim; manual cast+hook is explicit. **Optional copy polish (non-blocking):** say “caught ~350 ms after hook” instead of “caught in ~350 ms” to remove any timing ambiguity.
+- Editable HTML/SVG sources live under `dist\nexus\`; artwork is confirmed absent from the consumer ZIP.
+
+### Docs / package / artifact review
+
+- `README.md`, `CHANGELOG.md`, and `docs/releases/2.07.03.md` are consistent: mod version **2.07.03** mirrors game build **2.07.03** / `CrimsonDesert.exe` **1.0.0.4090**; manual cast+hook is prominent; consumer is one-file, zero-config, zero-log, auto-activating with no in-game UI; loader prerequisite, fail-closed version guard, disable/uninstall, conflict warning, and separate diagnostics build are accurate; no unimplemented auto-cast/auto-hook is advertised. Nexus BBCode copy is clear and accurate; the manual-first Nexus publishing note matches API/ToS reality (no browser automation).
+- Artifact hashes match: consumer ASI **184,320 B / `73B3323DC71C4D3E2037B9F9EDAB68573F1A2F1219A8EDFE80A53BAE0A437894`**; diagnostics ASI/INI match release notes (`8C6C4B6A…FB91` / `A7F17575…14E0`); `src\common.h kModVersion` is `2.07.03`. G3 smoke test PASS is recorded on pre-bump diagnostics `E991…`; consumer retest is pending.
+- Release ZIP verified: **102,384 B / SHA-256 `59778A17B2A6CB793B3890C162A925BC3E2815A09DC9BF2966060AF8A8E0A5A8`**, exactly five flat entries — `CrimsonDesertAutoFishing.asi`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `CHANGELOG.md`. Embedded ASI hash matches `73B3323D…`; every doc entry matches the repo root; no diagnostics, INI, logs, Nexus/artwork, scripts, or source; `.sha256` and manifest agree.
+
+### Must-fix before publication at that stage (historical — resolved/superseded by final sign-off)
+
+1. **The current ZIP embeds a pre-release README.** The packaged `README.md` states “Not yet release-ready”, “awaiting the user's quick consumer retest”, and “No public release exists yet”. After the consumer retest passes and the resource budget is recorded, update the README status, release-notes page status line, and STATUS to final release-ready wording; rebuild the ZIP with `scripts\package-release.ps1`; record the new ZIP size/hash/manifest; and obtain final customer-advocate package sign-off. **Do not publish the current `59778…` ZIP as the final release.** If the consumer ASI remains unchanged (`73B…`), the binary retest remains valid; any rebuild of the ASI requires fresh audits and retest.
+2. **Close the remaining release gates:** G4 consumer retest on the exact installed consumer ASI (`73B3323D…`): launch/automatic activation, first catch, 5+ consecutive catches, cancel/recast, restart, wrong-build fail-closed, uninstall, and in-game zero-file/no-handle checks on first and second launch; G5/G6 in-game zero-file/no-handle and resource budget measurements (326 MB version-guard hash timing/no visible stall, memory delta, no persistent thread/steady handles, no measurable FPS impact); G7 security-gate approvals; final docs/STATUS sync; final customer-advocate sign-off on the rebuilt package.
+
+### Nice-to-have (non-blocking)
+
+- The packaged README links to `docs/STATUS.md`, `docs/releases/2.07.03.md`, etc., which are not inside the ZIP; for release, point those links at repository URLs or omit repo-only links from the packaged README.
+- Optional artwork wording “after hook” and optional stale GitHub issue #3 text cleanup (9→15 hooks, via approved `request-text`).
+
+## 12. Pre-publish review and FINAL SIGN-OFF — 2.07.03 reset-liveness candidate — 2026-12-28
+
+**Stage verdict (historical — superseded by FINAL SIGN-OFF below): CONDITIONAL APPROVAL** to proceed with the stage must-fixes, rebuild the archives, and request the security gate; not cleared for public upload until G4/G5/G6 passed and the rebuilt package was signed off.
+
+### Verified good (no blocker)
+
+- **Artifact integrity:** consumer ASI **184,832 B `349D8BFC9C45C34EC1DC5858C370AE3193B98B847633B1D7613BAD618A300D2E`** is embedded byte-for-byte in both archives (hash match). DMM ZIP **98,100 B `62B5AADE…5EE2`** has exactly 3 flat entries — ASI at root, `CrimsonDesertAutoFishing-LICENSE.txt`, `CrimsonDesertAutoFishing-THIRD_PARTY_NOTICES.txt` — with no manifest/modinfo/INI/log/diagnostics. Manual ZIP **103,717 B `1F5E20D1…72B4`** has exactly 5 flat entries — ASI, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `CHANGELOG.md` — and no artwork/scripts/source; sidecars match; packaged README equals repo README.
+- **Claims/install:** manual cast+hook, zero-config/zero-log (no INI/log/handle/disk writes; diagnostics separate and absent), 2.07.03 / EXE 1.0.0.4090 fail-closed only, loader prerequisite, disable/uninstall, and other-fishing-ASI conflict are accurately and prominently stated. DMM steps (DMM mod 633, deploy `-DMM.zip`, ASI loader prerequisite, uninstall) match the researched DMM ASI add-on spec; prefixed docs suit DMM's flat library. Reset-liveness is supported by the diagnostics in-game PASS (3 catches in one session, RESET ignored, GET_RESULT forced 1 at 359 ms).
+- **Nexus checklist:** manual-first workflow is correct and actionable — summary/BBCode, AI categories, permissions, MinHook credit, images, DMM main + manual file, DMM requirement, publish, credentials never shared.
+
+### Must-fix at this stage (historical — both resolved; see FINAL SIGN-OFF below)
+
+1. **Packaged README says pre-release/unpublished (resolved).** `README.md:9-15` (“final candidate … awaiting the user's quick final retest … No public release exists yet”) and `README.md:35` (“not yet published”) are copied verbatim into `dist\release\CrimsonDesertAutoFishing-2.07.03.zip` (`README.md`). After G4/G6 pass, replace with release-ready/published wording; also flip `docs/releases/2.07.03.md:10` status row and `docs/STATUS.md:8` (and matching gate text) to release-ready; rebuild the manual ZIP via `scripts\package-release.ps1`, update ZIP hash/sidecar/manifest and release-notes/STATUS checksums. **Do not publish that intermediate `1F5E20D1…` manual ZIP (historical — superseded by the verified final `B3CF1E63…` ZIP below).** DMM ZIP embeds no README; if the ASI stays `349D8BFC…`, the binary retest remains valid; any ASI rebuild requires fresh audits/retest.
+2. **AI disclosure wording is inconsistent and mislabels human oversight (resolved).** `README.md:193-200`, `CHANGELOG.md:60`, and `docs/releases/2.07.03.md:145-154` say “AI assistance” without stating majority AI generation, while `docs/releases/2.07.03.md:246` correctly says AI agents produced the majority. Reword all three to state plainly: the majority of C++ source, tests, build scripts, and documentation was generated by AI agents (GitHub Copilot agentic workflow in VS Code, Copilot Agent Host; session models DeepSeek V4 Flash / `deepseek-flash` family); banner/icon artwork was AI-generated via local HTML/SVG; the project owner directed, reviewed, compiled, tested in-game, and made release decisions; public source URL. Rewrite `docs/releases/2.07.03.md:248` `[b]AI Assisted[/b] — the project owner…` because it describes human work rather than AI assistance: label it `[b]Human direction / verification[/b]` (or explicitly explain the AI-assisted human workflow), and make Nexus checklist step 3 (`docs/releases/2.07.03.md:273-277`) match the final ticked categories. Honest category summary: **AI-Generated Content + AI Media**, with human oversight stated separately (not an “AI Assisted” hedge).
+
+### Nice-to-have (non-blocking)
+
+- Tighten Nexus BBCode `docs/releases/2.07.03.md:235` / `CHANGELOG.md:39` from broad “resolves a multi-gimmick / camp reset race” to tested scope (reported camp/multi-gimmick spot; diagnostics PASS: 3 catches, RESET ignored, GET_RESULT forced 1 at 359 ms) so buyers do not read it as exhaustive all-spots coverage.
+- Checklist step 3 (`docs/releases/2.07.03.md:273-277`): give concrete recommended permission values (Forks/parallel versions consistent with MIT “Allow”; AI Modification & Training as the user's explicit choice) instead of only “comfortable publishing”, and note Nexus file-manager MAIN/optional behavior if only one main file is allowed.
+- CHANGELOG's release-notes link uses a repo-relative `docs/releases/2.07.03.md` path that is not inside the manual ZIP; point it at the GitHub URL in packaged docs.
+- Optional artwork wording “caught ~350 ms after hook”; optional stale GitHub issue #3 text 9→15 hooks via approved `request-text`.
+
+### Post-fix verification — 2026-12-28 (G4 PASS / rebuild)
+
+- **Must-fix 2 verified resolved:** `README.md:193-204`, `CHANGELOG.md:59-71`, and `docs/releases/2.07.03.md:145-155,245-251` now consistently state the majority of C++ source/tests/build scripts/docs was AI-generated, artwork AI-generated, and human direction/review/compilation/in-game testing/release decisions separately; BBCode uses **AI-Generated Content + AI Media** only, and checklist step 3 matches (no “AI Assisted” hedge). Multi-gimmick claim scoped to reported camp spot with diagnostics PASS numbers; CHANGELOG release-notes link fixed to GitHub URL; checklist permissions/MAIN-file caveat added.
+- **Rebuilt archives verified at this stage (intermediate; superseded by final `B3CF1E63…` ZIP below):** manual ZIP **104,079 B · SHA-256 `72E4DDF746373B773C87F9292EDBD380EE207B3C423FA449FDA4CA6A4B1141AD`** (5 flat entries; embedded ASI `349D8BFC…`; README equals repo README after newline normalization); DMM ZIP **98,100 B · `62B5AADE…5EE2`** unchanged (3 flat entries).
+- **Wording-only must-fix identified at this stage (now resolved — see FINAL SIGN-OFF below):** packaged `README.md:13-14` then still said “Nexus Mods publication is pending the user's manual Nexus upload.” That stale internal process text was replaced with customer-facing distribution wording, the manual ZIP was rebuilt via `scripts\package-release.ps1`, and its final hash `B3CF1E63…D6AD` is verified below. DMM archive unchanged; ASI remains `349D8BFC…`.
+
+### FINAL SIGN-OFF — 2026-12-28 (post-wording fix) — CURRENT VERDICT
+
+**Verdict: FINAL SIGN-OFF — APPROVED FOR PUBLICATION (current and controlling verdict).** The narrow wording must-fix is resolved and the rebuilt archives are verified; version-control will restage this final sign-off into the release snapshot for the security gate.
+
+- **Wording verified:** `README.md:9-16` now says v2.07.03 released, reset-liveness passed on diagnostics `A8689BBF…`, consumer `349D8BFC…` (184,832 B) passed the user's in-game retest (catches work; zero-file activity confirmed — no INI or log created), and the GitHub `v2.07.03` release ships the DMM and manual archives; internal Nexus-upload-pending text is gone. `docs/releases/2.07.03.md:10` status row reads Released — GitHub `v2.07.03` with the same verification facts. Stale-phrase scan clean in README and release notes (STATUS keeps historical log entries and the internal user checklist).
+- **Manual ZIP verified:** `CrimsonDesertAutoFishing-2.07.03.zip` — **104,055 B · SHA-256 `B3CF1E63E32D89774135CFAC87F93CE6D8FED134EE11855FD8308F1C86D3D6AD`**; 5 flat entries (ASI 184,832 B, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `CHANGELOG.md`); packaged README matches repo README; ASI remains `349D8BFC9C45C34EC1DC5858C370AE3193B98B847633B1D7613BAD618A300D2E`.
+- **DMM ZIP verified:** `CrimsonDesertAutoFishing-2.07.03-DMM.zip` — **98,100 B · SHA-256 `62B5AADE31E894624B7AD21D77DAD770D149929C8761A97050AD21121E695EE2`** unchanged; 3 flat entries (ASI at root + prefixed LICENSE/THIRD_PARTY_NOTICES; no manifest/INI/log).
+- **Checksums/docs:** `.sha256` sidecar, `dist\release\2.07.03.sha256.json`, `docs/releases/2.07.03.md` and `docs/STATUS.md` all reference the new manual size/hash; old `72E4DDF7…`/`1F5E20D1…` hashes are gone from current references.
+- **Conditions:** publish the exact verified artifacts/snapshot through the security gate; Nexus page remains the user's manual action using the checklist and AI disclosure copy in `docs/releases/2.07.03.md`. Any later change to the ASI or packaged docs requires fresh customer-advocate review; G6 resource profiling remains design-verified/not profiled but no customer-facing performance claim is made. **Approved — customer-advocate final gate satisfied.**

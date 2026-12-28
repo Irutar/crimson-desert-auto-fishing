@@ -1,6 +1,9 @@
-﻿# Acceptance Criteria — v0.1.0 (consumer release + diagnostics/test profiles)
+﻿# Acceptance Criteria — mod 2.07.03 (consumer release + diagnostics/test profiles)
 
-Testable checklist for v0.1.0 sign-off on game build 2.07.03 / EXE 1.0.0.4090.
+Testable checklist for **mod 2.07.03** sign-off on game build **2.07.03 / EXE
+1.0.0.4090**. **Versioning policy (user directive 2026-12-28):** the mod version
+mirrors the supported game build (`kModVersion = "2.07.03"`); future releases
+use their game build version.
 Every item has a traceability ID (`A1`, `B2`, ...) and a profile tag:
 
 - **`[BOTH]`** — applies to both artifacts.
@@ -12,12 +15,28 @@ Every item has a traceability ID (`A1`, `B2`, ...) and a profile tag:
   `dist\CrimsonDesertAutoFishing.asi` (single file, zero-config, zero-log,
   automatic activation, no INI/log).
 
-**Release gates (in order):** (1) automated checks pass for both profiles
-(**PASS at the 2026-12-28 20:41 UTC snapshot — see record below**); (2) issue #6 user
-in-game smoke test passes on the `[DIAG]` build (**pending**); (3) final
-`[CONSUMER]` artifact is **retested in game after the diagnostics pass**
-(**pending**); (4) product/security sign-offs and resource budget recorded
-(**pending**). Product policy source: `docs/product/CUSTOMER_REVIEW.md`.
+**Release gates (in order):**
+1. Automated checks pass for both profiles — **PASS** at the 2026-12-28 22:25 UTC
+   mod 2.07.03 snapshot (reset-liveness fix; 34/33/34/7/24 checks + QA harness;
+   see record below).
+2. In-game functional test on the `[DIAG]` build — **PASS** on the final
+   reset-liveness diagnostics build `A8689BBF…925F` (+ INI) at the
+   multi-gimmick camp spot: three consecutive catches, minigame skipped,
+   `RESET ignored` + forced `GET_RESULT` at 359 ms (archived log). Superseded:
+   the first `E9914E39…` smoke test (2 catches) passed at an isolated spot
+   and did not cover interleaved handler ticks; the `8C67…` failure-test log
+   identified the reset-liveness bug (see §M).
+3. Final `[CONSUMER]` artifact `349D8BFC…0D2E` **retested in game — PASS**:
+   user retest passed (catches work; zero-file activity confirmed — no INI or
+   log created; `bin64` holds only the consumer ASI). See §N.
+4. Product/security sign-offs — **customer-advocate FINAL SIGN-OFF recorded**
+   in `docs/product/CUSTOMER_REVIEW.md` ("FINAL SIGN-OFF — APPROVED FOR
+   PUBLICATION", exact release snapshot). Release commit/GitHub `v2.07.03`
+   release pending the security gate; Nexus Mods publication is the user's
+   manual step. G6 resource profiling remains design-verified/not profiled (no
+   customer-facing performance claim).
+
+Product policy source: `docs/product/CUSTOMER_REVIEW.md`.
 
 **Import policy amendment (Option 1, 2026-12-28):** both profiles keep static
 CRT `/MT` (no `/MD` redistributable DLLs; preserves single-file consumer
@@ -28,17 +47,38 @@ with proof of no mod-code write paths (B2–B4, D5); any other write/create/
 delete API fails audit. Non-write CRT imports (e.g. seek-only
 `SetFilePointerEx`) are permitted; they are not write/create/delete APIs.
 
-**Current artifact & verification record (2026-12-28 20:41 UTC, reviewer re-verified):**
+**Current artifact & verification record (mod 2.07.03, reset-liveness fix;
+verified 2026-12-28 22:25 UTC / 23:25 CET; reviewer + QA independently re-ran
+checks):**
 
 | Artifact | Size (B) | SHA-256 | Automated checks |
 | --- | --- | --- | --- |
-| `dist\CrimsonDesertAutoFishing.asi` (consumer) | 184,320 | `B94ACE93146EF642746BA8312DCBCAEC9D6289B847B1DE70D0F85F52103BE101` | `check_source` PASS (30); `verify_artifact --profile consumer` PASS (33); `check_consumer_runtime` PASS (7); `check_build_compat` PASS (24, 17/17) |
-| `dist\diagnostics\CrimsonDesertAutoFishing.asi` | 217,088 | `EC317185FE379ACBDA6A6AEAAAD74CB80860197680337D256C4F42BFC39E1119` | `verify_artifact --profile diagnostics` PASS (34) |
-| `dist\diagnostics\CrimsonDesertAutoFishing.ini` | 1,009 | `221D867724A5506B06BE2FB132DB723D4408A0B1781FA03E93FE4601C1633B0B` | template present next to diagnostics ASI |
+| `dist\CrimsonDesertAutoFishing.asi` (consumer, mod 2.07.03) | 184,832 | `349D8BFC9C45C34EC1DC5858C370AE3193B98B847633B1D7613BAD618A300D2E` | `check_source` PASS (34); `verify_artifact --profile consumer` PASS (33); `check_consumer_runtime` PASS (7); `check_build_compat` PASS (24, 17/17); QA harness PASS |
+| `dist\diagnostics\CrimsonDesertAutoFishing.asi` (mod 2.07.03) | 218,624 | `A8689BBFCF0BC38D7A2A9988ED824F78647773EB142619EF7FC1FCCEA787925F` | `verify_artifact --profile diagnostics` PASS (34); `check_source` PASS (34); QA harness PASS; **in-game PASS** (3 catches) |
+| `dist\diagnostics\CrimsonDesertAutoFishing.ini` (mod 2.07.03) | 1,011 | `A7F17575D8A5617D31DCEEDBC8307AFE42C00BD1BB9E551AF4947F16B69314E0` | template present next to diagnostics ASI |
 
-These artifacts are **not release-ready**: gates (2)–(4) are pending user
-in-game tests and sign-offs. Installed `bin64` still holds the older
-pre-split diagnostics build (`E9914E39…`); see A9.
+**In-game evidence (issue #6 plus P0 rework) — PASS on diagnostics
+`A8689BBF…925F` at the multi-gimmick camp spot:** three catches in one session
+(23:20:09, 23:21:48, 23:22:36 local), minigame skipped. Startup:
+`VERSION_GUARD: PASS` 17/17, 15 hooks, `READY`, `INPUT_HOOK` installed. Each
+catch: `ARM: CATCH_ING p2_flag=0` → `RESET ignored: DEFAULT / LURE_WAIT_NPC
+(CATCH_ING live 0–16 ms)` → `CATCH: GET_RESULT forced 1 (orig=0) elapsed=359ms`
+→ `EVENT_SKIP: invalid catch event data (evtId=0x1D438D1D evtValBits=0x104)` →
+`RESET: CATCH_ING_STATE2 armedFor=359ms eventSent=0`; no `WATCHDOG`;
+GlintSpotter normal return to `GimmickOn` (no `97A3697F`). Log archived
+(session-local, contains local paths — do not post publicly). Historical:
+first `E9914E39…` (pre-split diagnostics mod 0.1.0, 216,576 B) passed 2 catches
+at an isolated Challenge spot (single fishing gimmick — did not exercise
+interleaved handler ticks). Superseded split builds (`73B3323D…`/
+`778C7DFB…` consumer, `8C67…` diagnostics) exposed the reset-liveness bug; the
+`8C67…` log classified it (`armedFor` max 31 ms; DEFAULT/LURE_WAIT_NPC resets
+interleaved every ~14 ms with CATCH_ING).
+
+These artifacts are **release-ready for GitHub release `v2.07.03`**: gate 3
+(consumer `349D…` in-game retest) passed and customer-advocate final sign-off
+is recorded; release commit/GitHub release is pending the security gate and
+Nexus Mods upload is the user's manual step. `bin64` holds only the final
+consumer `349D…` (no INI/log); see A9/N11.
 
 ## A. Build and artifacts
 
@@ -58,21 +98,28 @@ pre-split diagnostics build (`E9914E39…`); see A9.
       plus optional LICENSE/README per release).
 - [ ] **A6 [BOTH]** `tools/check_build_compat.py` passes against the target EXE
       (24 checks, 17/17 prologues) and mirrors `src/common.h` / `src/targets.cpp`.
-- [ ] **A7 [BOTH]** `python tests/check_source.py` passes (profile-aware:
-      diagnostics assertions for logging/INI; consumer assertions for no
-      logger/config linkage and fixed 350/15000 constants) and
-      `python tests/verify_artifact.py` passes on the final artifact(s),
-      including consumer-specific audit checks.
+- [ ] **A7 [BOTH]** `python tests/check_source.py` passes (34 checks;
+      profile-aware: diagnostics assertions for logging/INI/probe strings;
+      consumer assertions for no logger/config/probe linkage and fixed
+      350/15000 constants) and `python tests/verify_artifact.py` passes on the
+      final artifact(s) (consumer 33, diagnostics 34), including
+      consumer-specific audit checks.
 - [ ] **A8 [BOTH]** Both final artifacts built from the same source snapshot
       (consumer without `AF_DIAGNOSTICS`; diagnostics with `AF_DIAGNOSTICS`)
-      and audited (see record above); consumer artifact is not release-ready
-      until gates (2)–(4) pass.
-- [ ] **A9 [BOTH]** Smoke-test binary identity recorded: the build currently
-      installed in `bin64` is the pre-split diagnostics artifact
-      (`E9914E39…`); either record that hash if the user tests it as-is, or
-      prefer installing `dist\diagnostics\` (`EC317185…` + INI) so the binary
-      tested equals the audited diagnostics artifact. Hook logic is unchanged
-      by the split (reviewed).
+      and audited (see record above); gates (2)–(4) passed — release-ready
+      for GitHub release `v2.07.03`.
+- [ ] **A9 [BOTH]** In-game test binary identity recorded: the final
+      diagnostics `A8689BBF…925F` (+ INI `A7F17575…14E0`) passed in game at
+      the multi-gimmick camp spot (3 catches), and the final consumer
+      `349D8BFC…0D2E` passed the user's in-game retest (catches work; zero
+      files created; `bin64` holds only the consumer ASI); earlier `E9914E39…`
+      (pre-split mod 0.1.0, isolated spot, 2 catches) is historical only;
+      superseded pre-liveness builds (`73B3323D…`, `778C7DFB…`, `8C67…`) must
+      not be shipped.
+- [ ] **A10 [BOTH]** Versioning policy: `kModVersion` = supported game build
+      (`2.07.03`); diagnostics banner/log/INI show `2.07.03`; consumer compile
+      excludes the version string (verified absent from consumer artifact);
+      future releases mirror their game build.
 
 ## B. PE exports / imports / strings
 
@@ -104,11 +151,13 @@ pre-split diagnostics build (`E9914E39…`); see A9.
       `[AutoFishing]`, `Enabled=`, `SkipStruggle`, `CatchDelayMs`,
       `WatchdogTimeoutMs`, `LogCatch`, `VerboseLog`, `LogInit`, `CONFIG:`,
       or logger/version-guard log text (`VERSION_GUARD`, `REFUSED`, `WATCHDOG`,
-      `HOOK: installed`), and no URLs/registry/named-pipe/injection strings.
+      `HOOK: installed`) nor diagnostics probe text (`PROBE:`, `RESET ignored`,
+      `CATCH_ING live`), and no URLs/registry/named-pipe/injection strings.
 - [ ] **B5 [DIAG]** Diagnostics artifact retains explicit `WriteFile` /
-      `FlushFileBuffers` logging imports and log/INI strings (expected; verify
-      separately, `/MT` retained); still no URL/registry/network/injection
-      strings.
+      `FlushFileBuffers` logging imports and log/INI strings plus the
+      diagnostics-only probe strings (`PROBE:`, `RESET ignored:`, `CATCH_ING
+      live`) (expected; verify separately, `/MT` retained); still no
+      URL/registry/network/injection strings.
 - [ ] **B6 [BOTH]** No strings referencing URLs, HTTP, registry keys, named
       pipes, or cross-process injection APIs in either artifact.
 
@@ -133,6 +182,20 @@ pre-split diagnostics build (`E9914E39…`); see A9.
 - [ ] **C6 [BOTH]** `VerifyGameProfile` still checks fixed ImageBase, mapped PE
       headers, on-disk size + SHA-256, and all 17 executable-range 16-byte
       prologues **before** `InstallFishingHooks` (code inspection + C1–C3).
+- [ ] **C7 [BOTH]** Bounded retries with fail-closed preserved (P0 hardening):
+      `WorkerMain` retries `VerifyGameProfile` up to 3 attempts (400 ms apart;
+      2 sleeps); hooks are installed only after a full pass; if all attempts
+      fail → zero hooks, silent consumer, per-attempt diagnostics `REFUSED`.
+      `InstallFishingHooks` retries up to 10 attempts with backoff
+      (150/300/600/1000/1500/2000/2000/3000/3000 ms ≈ 13.55 s); every failed
+      attempt is fully rolled back (`MH_DisableHook(MH_ALL_HOOKS)` only if
+      enable was attempted → `MH_RemoveHook` × created → `MH_Uninitialize`),
+      leaving zero partial hooks on final failure (harness: tamper-negative
+      0/15 hooks; guard-retry recovery A/B).
+- [ ] **C8 [BOTH]** After `MH_EnableHook(MH_ALL_HOOKS)` succeeds, `HooksPatched`
+      re-reads all 15 target opcodes via `SafeRead` and accepts only `E9` or
+      `EB`; any mismatch → rollback + retry; never accept an unverified hook
+      set. (Disasm: `add al,0x17; test al,0xFD` accepts exactly {E9, EB}.)
 
 ## D. Consumer zero-config / zero-log / no disk activity `[CONSUMER]`
 
@@ -187,19 +250,32 @@ pre-split diagnostics build (`E9914E39…`); see A9.
 
 - [ ] **F1 [BOTH]** Reset hooks wired for `HOOK_SET`, `GET_START`,
       `CONTROL_WAIT`, `CANCEL`, `CASTING`, `LURE_WAIT`, `DEFAULT`,
-      `GET_START2`, `BIG_GET_START2`, `LURE_WAIT_NPC`, `CATCH_ING`
-      (`stateFlag == 2`).
+      `GET_START2`, `BIG_GET_START2`, `LURE_WAIT_NPC` — all ten call
+      `state::ResetFromHandler` (liveness-gated, F6); `CATCH_ING`
+      (`stateFlag == 2`) calls the unconditional `Reset`.
 - [ ] **F2 [BOTH]** `CATCH_ING` arms only on the disarmed→armed transition when
       `stateFlag != 2`; repeated per-tick calls while armed never refresh
       `startMs` or clear `eventSent`; `stateFlag == 2` resets; unreadable flag
       never arms.
-- [ ] **F3 [BOTH]** Natural `CHECK_SUCCESS` resets; `CANCEL` resets
-      immediately; forced `CHECK_SUCCESS`/`GET_RESULT` remain armed until a
-      reset hook or watchdog.
+- [ ] **F3 [BOTH]** Natural `CHECK_SUCCESS` resets unconditionally; forced
+      `CHECK_SUCCESS`/`GET_RESULT` remain armed until a reset hook or watchdog;
+      `CANCEL` resets immediately only when the catch is not live (after
+      `CATCH_ING` quiet >250 ms) — during a live catch it is ignored (F6).
 - [ ] **F4 [BOTH]** All state reads/writes atomic; `Arm` is CAS
       transition-only; elapsed math is unsigned and monotonic.
 - [ ] **F5 [CONSUMER]** No runtime enable/disable/config gate in consumer:
       once the version guard passes, the mod arms on every `CATCH_ING`.
+- [ ] **F6 [BOTH]** Reset-liveness guard (P0 fix): `hkCatchIng` calls
+      `NoteCatchIngTick()` on every invocation (any flag/p2);
+      `kCatchLiveWindowMs = 250`; `ResetFromHandler` ignores the reset while
+      armed and a `CATCH_ING` tick occurred ≤250 ms ago (diagnostics:
+      rate-limited `RESET ignored: <reason> (CATCH_ING live <n>ms …)`);
+      otherwise `Reset`. `Reset()` clears the last-tick stamp. Unconditional
+      `Reset` only for `CATCH_ING` flag==2, `NATURAL_CATCH`, watchdog.
+      Reproduced + fixed in harness: interleaved `CATCH_ING` +
+      `DEFAULT`/`LURE_WAIT_NPC` ticks → armed survives ≥350 ms and forces;
+      `flag==2` disarms immediately; after a >250 ms `CATCH_ING` quiet gap a
+      handler reset applies. Consumer has no probe strings.
 
 ## G. Watchdog (both profiles)
 
@@ -290,17 +366,28 @@ pre-split diagnostics build (`E9914E39…`); see A9.
 - [ ] **L3 [BOTH]** Coexistence: mod does not unload/disable other ASIs; never
       run consumer + diagnostics ASIs together or alongside other fishing mods.
 
-## M. Manual in-game acceptance — diagnostics/test build `[DIAG]` (issue #6, pending user)
+## M. Manual in-game acceptance — diagnostics/test build `[DIAG]` (issue #6)
 
-- [ ] **M1** Install `dist\diagnostics\` ASI + INI in `bin64`; launch; log shows
-      profile verified + 15 hooks installed; main menu reached without crash.
-- [ ] **M2** **Cast → bite → hook (manual):** reel minigame skipped within
-      ~350 ms; fish caught; log shows event send and forced success;
-      loot/reward granted normally.
+**Status: PASS (functional, 2026-12-28)** on the final reset-liveness
+diagnostics build `A8689BBF…925F` (+ INI `A7F17575…14E0`) at the multi-gimmick
+camp spot: three consecutive catches (23:20:09, 23:21:48, 23:22:36 local),
+manual cast + bait → bite → hook → minigame skipped → fish immediately caught.
+Log: `VERSION_GUARD PASS 17/17`, 15 hooks, `READY`, `INPUT_HOOK` installed;
+each catch `ARM: CATCH_ING p2_flag=0` → `RESET ignored: DEFAULT / LURE_WAIT_NPC
+(CATCH_ING live 0–16 ms)` → `CATCH: GET_RESULT forced 1 (orig=0) elapsed=359ms`
+→ `EVENT_SKIP` → `RESET: CATCH_ING_STATE2 armedFor=359ms`; no `WATCHDOG`.
+Archived (session-local; local paths — do not post publicly). Historical: the
+first pass was on pre-split diagnostics `E9914E39…` at an isolated Challenge
+spot (2 catches); the `8C67…` failure-test log documented the reset-liveness
+bug fixed by M10.
+
+- [ ] **M1** Log shows profile verified + 15 hooks installed; main menu reached without crash — **PASS (observed in archived log)**.
+- [ ] **M2** **Cast → bite → hook (manual):** minigame skipped within ~350 ms; fish immediately caught — **PASS** (forced `GET_RESULT` at 359 ms; `EVENT_SKIP` warning observed, event-send path not exercised; `CHECK_SUCCESS` force path not observed).
 - [ ] **M3** **Cancel:** cancel/escape during bite/catch → no forced success,
       state resets; immediate recast works.
-- [ ] **M4** **Repeated catches:** 10+ consecutive catches without restart; no
-      stuck state, no log flood, no crash.
+- [ ] **M4** **Repeated catches:** 3 consecutive catches observed on `A868…`
+      (no stuck state/crash; `EVENT_SKIP` fallback each time); 10+ stress not
+      yet recorded.
 - [ ] **M5** **Escape/recast:** cancel, change bait/rod, fast-travel/load save,
       fish again — works; stale armed state gone.
 - [ ] **M6** Diagnostics controls: `Enabled=0` / `SkipStruggle=0` → log
@@ -312,18 +399,30 @@ pre-split diagnostics build (`E9914E39…`); see A9.
       stuck after catch.
 - [ ] **M9** No Fishbane/Demi/Auto Fishing ASIs installed; record diagnostics
       artifact hash and log excerpt with the test report.
+- [ ] **M10** Multi-gimmick spot (camp) regression: with other fishing gimmicks
+      ticking `DEFAULT`/`LURE_WAIT_NPC` during the catch, `RESET ignored` lines
+      appear and the arm survives ≥350 ms → forced `GET_RESULT` 1 at ~359 ms →
+      minigame skipped; state returns cleanly (`GimmickOn`); no `97A3697F` fail
+      state; no `WATCHDOG`. **PASS on `A868…` (3 catches, 6 `RESET ignored`
+      lines).**
 
 ## N. Manual in-game acceptance — final consumer binary `[CONSUMER]`
 
-Required **after** M passes, on the exact `[CONSUMER]` artifact intended for
-release (retest, not inferred from the diagnostics build):
+**Status: PASS — user in-game retest of the exact final `[CONSUMER]` artifact
+`349D8BFC…0D2E` (184,832 B, in `bin64`)**: catches work; zero-file activity
+confirmed — no INI or log created; `bin64` holds only the consumer ASI.
+Customer-advocate final sign-off recorded (`docs/product/CUSTOMER_REVIEW.md`).
+**Lesson from P0:** every static, artifact, runtime no-file and harness check
+passed on builds that failed in game (reset-liveness bug); the in-game
+functional pass on the exact consumer hash was therefore the decisive gate
+and is mandatory for any future ASI change.
 
 - [ ] **N1** Fresh install of only `CrimsonDesertAutoFishing.asi` (no INI/log)
       into `bin64`; launch reaches main menu without crash; before/after file
       listing shows no INI, no log, no new/modified files; no mod handle held.
 - [ ] **N2** First catch (manual cast/bite/hook): minigame skipped within
       ~350 ms; fish caught; reward delivered — automatic activation with no
-      config/UI.
+      config/UI. **PASS (user retest, exact artifact).**
 - [ ] **N3** 5+ consecutive catches, then game restart and another catch — all
       work; still no files created.
 - [ ] **N4** Cancel/escape/recast works; no stuck inputs or stale state.
@@ -335,12 +434,21 @@ release (retest, not inferred from the diagnostics build):
 - [ ] **N7** Resource check: no persistent mod thread after init; no
       steady-state mod handles; no measurable FPS impact; one-time 326 MB hash
       completes off the UI thread without visible stall; memory delta recorded.
-- [ ] **N8** Artifact identity recorded: consumer ASI SHA-256, size, date,
-      version `0.1.0`, built from the tagged source; audit outputs attached.
+- [ ] **N8** Artifact identity recorded: consumer ASI SHA-256
+      `349D8BFC9C45C34EC1DC5858C370AE3193B98B847633B1D7613BAD618A300D2E`,
+      184,832 B, version `2.07.03`, built from the tagged source; audit
+      outputs attached.
 - [ ] **N9** Package/docs check (owner outside this folder): consumer package
       contains only the consumer ASI (+ LICENSE/README as chosen), no INI/log/
       diagnostics build; README/release notes state exact filename, loader
       prerequisite, supported build, manual cast/hook, no INI/log, disable/
       uninstall steps, fishing-mod conflict warning.
 - [ ] **N10** Product sign-off recorded per `docs/product/CUSTOMER_REVIEW.md`
-      §8 (customer-advocate gate).
+      §8 (customer-advocate gate). **Recorded — FINAL SIGN-OFF, APPROVED FOR
+      PUBLICATION.**
+- [ ] **N11** In-game functional gate at the **multi-gimmick camp spot** (where
+      the reset-liveness bug manifested) plus an isolated spot: 2+ consecutive
+      catches skipped within ~350 ms; no fail state (`97A3697F`); still zero
+      files created. (Exact consumer artifact `349D8BFC…0D2E`; see §M M10 for
+      the diagnostics reference run.) **PASS — user in-game retest of
+      `349D…`: catches work, zero files created.**

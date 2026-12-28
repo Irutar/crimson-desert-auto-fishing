@@ -139,12 +139,40 @@ out; the separate diagnostics/test build lives under `dist\diagnostics\` and is
 not part of the consumer download. A consumer release requires the release gate
 checklist in that review to be satisfied and signed off.
 
-## Release flow
+## Version policy and release flow
+
+**Version policy:** the mod version mirrors the supported Crimson Desert game
+build (`kModVersion` in `src\common.h`; `2.07.03` = game build 2.07.03 / EXE
+1.0.0.4090). Future releases are numbered after the game build they were
+verified against; a game patch requires a new release with re-verified offsets.
+
+**One-command release (planned, version-control):**
+`scripts\package-release.ps1` validates the version and consumer artifact and
+builds the consumer-only archive
+`dist\release\CrimsonDesertAutoFishing-<version>.zip` (+ `.sha256` + manifest)
+— never diagnostics, INI, logs, or Nexus artwork. Publishing stays behind the
+security gate: every tag, release text, or asset needs its own approval
+(`request-git` / `request-text`) verified by the orchestrator.
+
+- **GitHub — automatable:** annotated tag, GitHub Release, release notes, and
+  the consumer ZIP asset via the REST API (credential read in memory only).
+- **Nexus Mods — manual first, API for updates:** the Nexus v3 (Experimental)
+  API can upload files, add a file version/changelog, and `PATCH /v3/mods/{id}`
+  for an existing mod (the official `Nexus-Mods/upload-action` can run in CI),
+  but there is **no API** to create the mod page, upload page images, set
+  permissions, or publish the first file. The initial page and first file are
+  uploaded manually through the user's Nexus account (API key is user-only).
+  Browser automation is prohibited by Nexus ToS (CAPTCHA) and is never used.
+
+**Release steps:**
 
 1. Customer-advocate sign-off is recorded for the consumer package and README.
-2. Implementation and verification issues for a milestone are closed.
-3. `docs/STATUS.md` and `CHANGELOG.md` are updated.
-4. The exact snapshot is approved by the Security Reviewer and verified by the
-   orchestrator; the release commit is tagged (`vX.Y.Z`) and pushed.
-5. Nexus Mods text and assets are draft-reviewed (`request-text`); the actual
-   upload is performed manually through the user account (issue #8).
+2. Implementation and verification issues for the milestone are closed;
+   `docs/STATUS.md` and `CHANGELOG.md` are updated for the `<version>`.
+3. `scripts\package-release.ps1` produces the consumer-only ZIP; the exact
+   snapshot is approved by the Security Reviewer and verified by the
+   orchestrator.
+4. The release commit is tagged and pushed; the GitHub Release and ZIP asset are
+   published through the approved automation path.
+5. Nexus Mods updates use the approved API/upload-action path after the manual
+   initial page and first file exist (issue #8).

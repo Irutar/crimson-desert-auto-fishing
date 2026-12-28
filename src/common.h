@@ -9,7 +9,7 @@
 namespace af {
 
 constexpr const char* kModName = "CrimsonDesertAutoFishing";
-constexpr const char* kModVersion = "0.1.0";
+constexpr const char* kModVersion = "2.07.03";  // matches the supported game build (Crimson Desert 2.07.03)
 
 // Supported executable profile (Crimson Desert build 2.07.03, EXE 1.0.0.4090).
 namespace profile {

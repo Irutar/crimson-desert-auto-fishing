@@ -12,6 +12,7 @@ namespace {
 
 std::atomic<bool> g_armed{false};
 std::atomic<uint64_t> g_catchStartMs{0};
+std::atomic<uint64_t> g_lastCatchIngTickMs{0};
 std::atomic<bool> g_eventSent{false};
 std::atomic<bool> g_eventSending{false};
 
@@ -82,6 +83,11 @@ bool IsForceReady(uint64_t* elapsedMsOut) {
     return true;
 }
 
+void NoteCatchIngTick() {
+    const uint64_t now = NowMs();
+    g_lastCatchIngTickMs.store(now == 0 ? 1 : now, std::memory_order_release);
+}
+
 bool Arm(const char* reason, int p2Flag) {
     (void)reason;
     (void)p2Flag;
@@ -117,9 +123,11 @@ void Reset(const char* reason) {
     const bool eventSent = g_eventSent.exchange(false, std::memory_order_relaxed);
     g_catchLogged.store(false, std::memory_order_relaxed);
     g_eventInvalidLogged.store(false, std::memory_order_relaxed);
+    g_lastCatchIngTickMs.store(0, std::memory_order_relaxed);
 #else
     g_catchStartMs.store(0, std::memory_order_relaxed);
     g_eventSent.store(false, std::memory_order_relaxed);
+    g_lastCatchIngTickMs.store(0, std::memory_order_relaxed);
 #endif
     if (!wasArmed) return;
 
@@ -129,6 +137,32 @@ void Reset(const char* reason) {
     LogWrite(LogLevel::Info, "RESET: %s armedFor=%llums eventSent=%d", reason, static_cast<unsigned long long>(elapsed),
              eventSent ? 1 : 0);
 #endif
+}
+
+void ResetFromHandler(const char* reason, void* p1, void* p2) {
+    (void)reason;
+    (void)p1;
+    (void)p2;
+
+    if (g_armed.load(std::memory_order_acquire)) {
+        const uint64_t lastTick = g_lastCatchIngTickMs.load(std::memory_order_acquire);
+        const uint64_t now = NowMs();
+        if (lastTick != 0 && now >= lastTick && (now - lastTick) <= kCatchLiveWindowMs) {
+            // The game interleaves other state-handler ticks with an active
+            // CATCH_ING catch (observed: DEFAULT/LURE_WAIT_NPC every ~14 ms
+            // from ambient fishing gimmicks). Ignoring them keeps the catch
+            // episode armed until CATCH_ING stops or signals flag==2.
+#ifdef AF_DIAGNOSTICS
+            LogWriteRateLimited("reset_live_ignored", 250, LogLevel::Info,
+                                "RESET ignored: %s (CATCH_ING live %llums p1=0x%llX p2=0x%llX)", reason,
+                                static_cast<unsigned long long>(now - lastTick),
+                                static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p1)),
+                                static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p2)));
+#endif
+            return;
+        }
+    }
+    Reset(reason);
 }
 
 void CheckWatchdog(const char* where) {
