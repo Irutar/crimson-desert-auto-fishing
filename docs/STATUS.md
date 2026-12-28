@@ -5,7 +5,7 @@
 
 ## Phase
 
-**v2.07.03 — release-ready (GitHub release `v2.07.03`); G4 consumer retest PASSED; Nexus Mods upload pending user**
+**v2.07.03 — published (GitHub release `v2.07.03` + Nexus Mods mod 5297); G4 consumer retest PASSED**
 
 The user confirmed the final zero-log consumer build `349D8BFC…0D2E` works in
 game ("fishers are caught") and zero-file activity was confirmed (no INI, no
@@ -25,11 +25,13 @@ at archive root, no manifest/modinfo.json, prefixed opt-in docs).
 `scripts\package-release.ps1` pins `349D8BFC…` and builds both release archives
 — `CrimsonDesertAutoFishing-2.07.03-DMM.zip` (98,100 B `62B5AADE…5EE2`) and
 `CrimsonDesertAutoFishing-2.07.03.zip` (104,055 B `B3CF1E63E32D89774135CFAC87F93CE6D8FED134EE11855FD8308F1C86D3D6AD`).
-GitHub release `v2.07.03` carries both archives; **Nexus Mods publication is
-pending the user's manual Nexus upload** (checklist in
-[`releases/2.07.03.md`](releases/2.07.03.md), incl. the honest AI disclosure).
-HEAD on GitHub is `8731e22`; the release changes are staged for the release gate
-request (approval pending). See [`product/CUSTOMER_REVIEW.md`](product/CUSTOMER_REVIEW.md),
+GitHub release `v2.07.03` carries both archives, and the mod is **published on
+Nexus Mods**: <https://www.nexusmods.com/crimsondesert/mods/5297> (game domain
+`crimsondesert`, mod ID `5297`, Nexus unique mod ID `38521561683121`, version
+`2.07.03`; DMM-compatible MAIN file ID `8741049`, manual MAIN file ID
+`8741064`). The publication checklist in
+[`releases/2.07.03.md`](releases/2.07.03.md) is kept as a historical record.
+HEAD on GitHub is `28cd70e7` (release commit; tag `v2.07.03`). See [`product/CUSTOMER_REVIEW.md`](product/CUSTOMER_REVIEW.md),
 [`architecture/CODE_REVIEW.md`](architecture/CODE_REVIEW.md),
 [`releases/2.07.03.md`](releases/2.07.03.md), and
 [`security/SECURITY_POLICY.md`](security/SECURITY_POLICY.md).
@@ -53,15 +55,15 @@ Automated checks (re-run on the final 2.07.03 artifacts by tester, architect, an
 
 | Agent | Role | Status | Current task | Output |
 | --- | --- | --- | --- | --- |
-| Orchestrator | Plans, delegates, integrates, reports | Active | Coordinating release gate approval, GitHub release `v2.07.03`, Nexus handoff to the user | Session plan, gate verifications |
+| Orchestrator | Plans, delegates, integrates, reports | Active | v2.07.03 published (GitHub + Nexus mod 5297); post-release closure of issue #8 | Session plan, gate verifications |
 | web-research | Public-source research (Nexus 3589, reference repo, build timeline) + DMM spec / Nexus AI-disclosure guidance | Completed | Issue #1 closed; DMM packaging spec + AI-disclosure wording delivered | [`docs/research/RESEARCH_FINDINGS.md`](research/RESEARCH_FINDINGS.md) + DMM spec |
 | binary-analysis | Verify RVAs, offsets, state machine on 2.07.03 / 1.0.0.4090 | Completed | Hook table verified for 2.07.03 (issue #2 still open on GitHub) | Analysis notes (`analysis/`, git-ignored) |
 | architect | Architecture, acceptance criteria, code review | Completed for this pass | Reset-liveness fix + final artifact record reviewed; gates G3–G8 updated | `docs/architecture/{ARCHITECTURE,ACCEPTANCE_CRITERIA,CODE_REVIEW}.md` |
 | implementation | C++ ASI mod source, dual profiles, build script | Completed for this pass | Reset-liveness guard (250 ms) fix; final consumer `349D8BFC…` + diagnostics `A8689BBF…` rebuilt | `src/`, `scripts/build-mod.bat`, `config/` |
 | tester | Test plan and automated checks | Completed for this pass | Reset-liveness PASS recorded; final checks 34/33/34/7/24 | `docs/testing/TEST_PLAN.md`, `tests/*` |
 | customer-advocate | Product challenger: consumer options, files, disk writes, packaging; veto until fixed or accepted | **FINAL SIGN-OFF — APPROVED FOR PUBLICATION** | Wording + rebuilt manual ZIP `B3CF1E63…D6AD` verified (all §12 must-fixes resolved); conditions: publish exact verified snapshot via security gate; Nexus page is user-manual; later ASI/docs change needs fresh review | [`docs/product/CUSTOMER_REVIEW.md`](product/CUSTOMER_REVIEW.md) (§12 + FINAL SIGN-OFF) |
-| security | Security Reviewer: audits snapshots, writes verdicts, owns gate helper + pre-push hook | Active | Next: audit the release commit snapshot (`request-git`) + GitHub release/tag/assets approval | Audit report, approval records (session security dir) |
-| version-control | Git/GitHub, issues, STATUS.md, CI, releases | Active | Release-ready docs, rebuilt archives, staged release snapshot + gate request; GitHub release plan ready | `CHANGELOG.md`, `docs/releases/2.07.03.md`, `scripts/package-release.ps1`, README/STATUS/AGENT_WORKFLOW |
+| security | Security Reviewer: audits snapshots, writes verdicts, owns gate helper + pre-push hook | Active | Release commit + GitHub release/tag/assets approved and post-release verified; next: post-publication docs + issue #8 text requests | Audit report, approval records (session security dir) |
+| version-control | Git/GitHub, issues, STATUS.md, CI, releases | Active | Recording Nexus publication (mod 5297) in README/STATUS/release docs; closing issue #8 | `CHANGELOG.md`, `docs/releases/2.07.03.md`, `scripts/package-release.ps1`, README/STATUS/AGENT_WORKFLOW |
 | verification | In-game smoke tests (issue #6) + final consumer retest | **PASS** — G4 | Final consumer `349D8BFC…` works in game ("fishers are caught"); zero-file activity confirmed | — |
 
 ## Security gate
@@ -77,10 +79,10 @@ Policy: [`docs/security/SECURITY_POLICY.md`](security/SECURITY_POLICY.md) (v1.0)
 | F3 | Machine-specific `vcvars64.bat` path | `scripts/build-mod.bat` is env/`vswhere`-driven; README build steps generic | **Resolved** |
 | F4 | `sync-progress.ps1` did not consult the gate | Fail-closed `verify-git --staged` / `verify-git --commit HEAD` with rollback; workflow docs updated | **Resolved** |
 
-- Approved snapshots shipped: `req-20261228T200949Z-20cfa2ba` (tree `3f6d1cc6…`) → commit `7ba0f21`; `req-20261228T205203Z-7cc91f5d` (tree `62d026da…`) → commit `8731e22` ("feat: split consumer zero-log build from diagnostics test profile", 20 files). Both passed `verify-git --commit HEAD` and were pushed normally (pre-push hook active). **HEAD on GitHub: `8731e22`.**
+- Approved snapshots shipped: `req-20261228T200949Z-20cfa2ba` (tree `3f6d1cc6…`) → commit `7ba0f21`; `req-20261228T205203Z-7cc91f5d` (tree `62d026da…`) → commit `8731e22` ("feat: split consumer zero-log build from diagnostics test profile", 20 files); `req-20261228T225033Z-a6a5f76e` (tree `48634c70…`, 63 files) → commit `28cd70e7` (release v2.07.03). All passed `verify-git --commit HEAD` and were pushed normally (pre-push hook active). **HEAD on GitHub: `28cd70e7`.**
 - **Caveat (H2):** the old personal-email commits `6da7037`, `bbd80ec`, `c7fd78d` are on no branch, but GitHub may still serve them by cached direct SHA (optional GitHub Support purge by the user).
 - Every later commit, tag, GitHub issue/comment edit, release text, or Nexus text needs a fresh gate request (`request-git` / `request-text`) → `APPROVED` verdict → orchestrator verify.
-- **Pending gate:** the release snapshot (2.07.03 version bump, reset-liveness fix, tests, architecture/testing/customer-review docs, release docs/packager) is **staged for the release `request-git`** — customer-advocate FINAL SIGN-OFF recorded; awaiting security gate approval; nothing committed/pushed yet.
+- **Published under gate:** release commit `28cd70e7` (`req-20261228T225033Z-a6a5f76e`, snapshot `48634c70…`, 63 files) and GitHub release `v2.07.03` with annotated tag + 5 assets (`req-20261228T225239Z-1aa3fff9`, snapshot `57dd2639…`) — approved, verified, and independently post-release verified by security (`audit\release_v20703_published_verification.md`). Nexus Mods publication (mod 5297) was completed manually by the user and is being recorded in docs + issue #8 under fresh text/git gate requests.
 
 ## Release gates (v2.07.03)
 
@@ -92,32 +94,32 @@ Gates per customer-advocate reviews and architect `CODE_REVIEW.md` G3–G8:
 | G4 — in-game retest of the final consumer binary `349D8BFC…` | user | **PASS** — user confirmed the final zero-log consumer works in game ("fishers are caught"); zero-file activity confirmed (no INI/log created) |
 | G5 — in-game zero-file/no-handle audit on the real EXE | tester/user | **PASS** — host runtime check PASS (7); user in-game retest confirmed zero file activity (no INI/log created) |
 | G6 — resource budget | tester/user | **Design-verified, not profiled** — no persistent mod thread (worker exits after init), no steady handles, no disk I/O, no background polling; the 326 MB version-guard read/hash runs once in the worker thread before hooks; no formal FPS/memory profiling recorded |
-| G7 — sign-offs + sync | customer-advocate / security / version-control | **Final** — customer-advocate FINAL SIGN-OFF recorded (release wording + manual ZIP `B3CF1E63…D6AD` verified); security gate approval for the release commit pending; docs aligned |
-| G8 — packaging | version-control | **Final** — DMM `CrimsonDesertAutoFishing-2.07.03-DMM.zip` 98,100 B `62B5AADE…5EE2`; manual `CrimsonDesertAutoFishing-2.07.03.zip` 104,055 B `B3CF1E63E32D89774135CFAC87F93CE6D8FED134EE11855FD8308F1C86D3D6AD`; `.sha256` + `2.07.03.sha256.json`; GitHub release `v2.07.03` assets |
+| G7 — sign-offs + sync | customer-advocate / security / version-control | **Final** — customer-advocate FINAL SIGN-OFF recorded (release wording + manual ZIP `B3CF1E63…D6AD` verified); security gate approved release commit `28cd70e7` (`req-20261228T225033Z-a6a5f76e`) and GitHub release `v2.07.03` (`req-20261228T225239Z-1aa3fff9`); docs aligned |
+| G8 — packaging | version-control | **Final** — DMM `CrimsonDesertAutoFishing-2.07.03-DMM.zip` 98,100 B `62B5AADE…5EE2` (Nexus file ID `8741049`); manual `CrimsonDesertAutoFishing-2.07.03.zip` 104,055 B `B3CF1E63E32D89774135CFAC87F93CE6D8FED134EE11855FD8308F1C86D3D6AD` (Nexus file ID `8741064`); `.sha256` + `2.07.03.sha256.json`; published on GitHub release `v2.07.03` and Nexus Mods mod 5297 |
 
 ## GitHub milestones
 
 | Milestone | GitHub milestone | Issues | Status |
 | --- | --- | --- | --- |
 | v0.1.0 — Research & binary verification | [#1](https://github.com/Irutar/crimson-desert-auto-fishing/milestone/1) | #1 (closed), #2 (open) | In progress — 1/2 |
-| v0.2.0 — Core mod implementation | [#2](https://github.com/Irutar/crimson-desert-auto-fishing/milestone/2) | #3, #4 | In progress — core ASI + dual-profile committed (`8731e22`); 2.07.03 bump + reset-liveness fix in the release snapshot (gate pending) |
+| v0.2.0 — Core mod implementation | [#2](https://github.com/Irutar/crimson-desert-auto-fishing/milestone/2) | #3, #4 | Shipped in v2.07.03 (`28cd70e7`) — core ASI + dual-profile + reset-liveness fix; #3/#4 closure pending |
 | v0.3.0 — Full auto-fishing & configuration | [#3](https://github.com/Irutar/crimson-desert-auto-fishing/milestone/3) | #5 | Pending — auto-cast/auto-hook deferred, not advertised |
-| v0.4.0 — Validation & release packaging | [#4](https://github.com/Irutar/crimson-desert-auto-fishing/milestone/4) | #6, #7 | In progress — G3/G4 PASS; DMM/Nexus release archives built; GitHub release `v2.07.03` pending approval |
-| v1.0.0 — Nexus Mods release | [#5](https://github.com/Irutar/crimson-desert-auto-fishing/milestone/5) | #8 | Pending |
+| v0.4.0 — Validation & release packaging | [#4](https://github.com/Irutar/crimson-desert-auto-fishing/milestone/4) | #6, #7 | G3/G4 PASS; GitHub release `v2.07.03` + Nexus files published; #6/#7 closure pending |
+| v1.0.0 — Nexus Mods release | [#5](https://github.com/Irutar/crimson-desert-auto-fishing/milestone/5) | #8 | **Published** — <https://www.nexusmods.com/crimsondesert/mods/5297> (mod 5297; DMM file `8741049`, manual file `8741064`); #8 closed (GitHub milestone closeout pending) |
 
 ## Open issues
 
 | # | Title | Labels | Milestone | Owner | Status |
 | --- | --- | --- | --- | --- | --- |
 | [#2](https://github.com/Irutar/crimson-desert-auto-fishing/issues/2) | Verify fishing RVAs, offsets, and state machine in CrimsonDesert.exe 1.0.0.4090 | `binary-analysis` | v0.1.0 | binary-analysis | Open — hook table delivered; closure pending |
-| [#3](https://github.com/Irutar/crimson-desert-auto-fishing/issues/3) | Implement core AutoFishing ASI: skip reel minigame after hook | `implementation` | v0.2.0 | implementation | Open — core ASI + dual-profile committed (`8731e22`); 2.07.03 bump + reset-liveness fix pending release-prep commit |
+| [#3](https://github.com/Irutar/crimson-desert-auto-fishing/issues/3) | Implement core AutoFishing ASI: skip reel minigame after hook | `implementation` | v0.2.0 | implementation | Open — shipped in v2.07.03 (`28cd70e7`: core ASI + reset-liveness fix); closure pending |
 | [#4](https://github.com/Irutar/crimson-desert-auto-fishing/issues/4) | Add version guard, INI config, and logging | `implementation` | v0.2.0 | implementation | Open — version guard + zero-config/zero-log consumer profile done (diagnostics keeps INI/log); pending closure |
 | [#5](https://github.com/Irutar/crimson-desert-auto-fishing/issues/5) | Add optional full auto-cast/auto-hook mode | `implementation` | v0.3.0 | implementation | Open — not implemented, deferred and not advertised |
 | [#6](https://github.com/Irutar/crimson-desert-auto-fishing/issues/6) | In-game smoke test & validation checklist for build 1.0.0.4090 | `verification` | v0.4.0 | verification / user | Open — smoke test + reset-liveness PASS + final consumer retest PASS (G4); closure via approved text |
-| [#7](https://github.com/Irutar/crimson-desert-auto-fishing/issues/7) | Add CI build workflow and release packaging | `version-control` | v0.4.0 | version-control | Open — dual-archive packager built and run; GitHub release `v2.07.03` pending approval; CI workflow pending |
-| [#8](https://github.com/Irutar/crimson-desert-auto-fishing/issues/8) | Nexus Mods publication (manual via user account/API key) | `release` | v1.0.0 | release (orchestrator + user) | Open — pending |
+| [#7](https://github.com/Irutar/crimson-desert-auto-fishing/issues/7) | Add CI build workflow and release packaging | `version-control` | v0.4.0 | version-control | Open — dual-archive packager built and run; GitHub release `v2.07.03` published; CI workflow pending |
+| [#8](https://github.com/Irutar/crimson-desert-auto-fishing/issues/8) | Nexus Mods publication (manual via user account/API key) | `release` | v1.0.0 | release (orchestrator + user) | **Closed** — published: <https://www.nexusmods.com/crimsondesert/mods/5297> (mod ID `5297`, Nexus unique mod ID `38521561683121`; DMM file `8741049`, manual file `8741064`; version 2.07.03) |
 
-All of #2–#8 are open on GitHub as of 2026-12-28; issue/comment updates require an approved `request-text`.
+Issues #2–#7 are open on GitHub; #8 is closed (published on Nexus Mods). Issue/comment updates require an approved `request-text`.
 
 ## Research highlights
 
@@ -139,6 +141,10 @@ Web research is complete (issue #1). Full details: [`research/RESEARCH_FINDINGS.
 
 ## Completed milestones / log
 
+- **2026-12-28 (22:53 UTC GitHub / 23:20 UTC Nexus; 2026-12-29 local) — v2.07.03 published on GitHub + Nexus Mods: mod 5297 (user / version-control / security):**
+  - GitHub: release commit `28cd70e7` (tree `48634c70…`, 63 files; `req-20261228T225033Z-a6a5f76e`) pushed; annotated tag `v2.07.03` → `28cd70e7` pushed with pre-push hook active; GitHub release <https://github.com/Irutar/crimson-desert-auto-fishing/releases/tag/v2.07.03> (id 501582180, name "Crimson Desert Auto-Fishing v2.07.03", body = approved release notes) with 5 assets — DMM ZIP 98,100 B `62B5AADE…5EE2`, manual ZIP 104,055 B `B3CF1E63…D6AD`, both `.sha256` sidecars, `2.07.03.sha256.json` (`req-20261228T225239Z-1aa3fff9`); security independently verified the published release.
+  - Nexus Mods: user published the mod page and files manually (page copy, AI disclosure, uploads): <https://www.nexusmods.com/crimsondesert/mods/5297> — game domain `crimsondesert`, numeric mod ID `5297`, Nexus unique mod ID `38521561683121`, version 2.07.03; DMM-compatible MAIN file ID `8741049` (`CrimsonDesertAutoFishing-2.07.03-DMM.zip`), manual (non-DMM) file ID `8741064` (`CrimsonDesertAutoFishing-2.07.03.zip`).
+  - README (Nexus download link for our page, distinct from inspiration mod 3589), STATUS, and `docs/releases/2.07.03.md` updated to the published state; Nexus publication checklist marked fulfilled (kept as a historical record); operational note records mod/file IDs for future updates. Issue #8 closed with publication summary (approved `request-text`); Nexus update-automation choice pending the user's decision.
 - **2026-12-28 — User confirmed final consumer build; G4 PASS; release v2.07.03 prepared (user / version-control / customer-advocate):**
   - User in-game retest **PASS** on the final zero-log consumer `349D8BFC…0D2E`: catches work ("fishers are caught"); zero-file activity confirmed (no INI/log created) — **G4 PASS**.
   - Release wording flipped to release-ready across README, STATUS, and release notes (GitHub release `v2.07.03`; Nexus upload pending the user).
@@ -189,12 +195,10 @@ Web research is complete (issue #1). Full details: [`research/RESEARCH_FINDINGS.
 
 ## Next steps
 
-1. customer-advocate: final sign-off on the release wording + rebuilt manual ZIP (`B3CF1E63E32D89774135CFAC87F93CE6D8FED134EE11855FD8308F1C86D3D6AD`).
-2. orchestrator + security: verify + approve the release snapshot (`request-git`) → commit + push; approve tag/release text/assets → create GitHub release `v2.07.03` with both ZIPs + `.sha256`.
-3. version-control: post-release GitHub issue #2–#8 updates via approved `request-text`; CI workflow (issue #7) when time allows.
-4. user: Nexus Mods page creation and manual upload per the checklist in `docs/releases/2.07.03.md` (summary, BBCode copy, AI categories AI-Generated Content + AI Media, permissions, MinHook credit, banner/icon, DMM ZIP MAIN with Mod Manager download + manual ZIP, DMM mod 633 requirement, publish); then share the mod URL / mod_id + file_id for future Nexus v3 API updates.
-5. future: optional DMM PE `VS_VERSION_INFO` polish (new artifact → new tests/release) and optional artwork copy tweak.
+1. version-control: close #8 (via approved `request-text`); remaining post-release GitHub issue updates for #2–#7 via approved `request-text`; CI workflow (issue #7) when time allows.
+2. user: decide the Nexus update-automation choice (manual upload vs Nexus `upload-action` / v3 API with local API key) — no automation implemented yet; future game-build releases reuse Nexus mod ID `5297` and file IDs `8741049` (DMM) / `8741064` (manual), see the operational note in `docs/releases/2.07.03.md`.
+3. future: optional DMM PE `VS_VERSION_INFO` polish (new artifact → new tests/release) and optional artwork copy tweak.
 
 ---
 
-*Last updated: 2026-12-28 22:52 UTC (version-control agent)*
+*Last updated: 2026-12-28 23:20 UTC (version-control agent)*

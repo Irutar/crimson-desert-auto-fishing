@@ -6,14 +6,19 @@ after you hook a fish.
 > **Not hands-free auto-fishing.** You still cast and hook manually. The mod
 > only skips the reel/struggle minigame once a fish is hooked.
 
-**Status:** v2.07.03 — released. The reset-liveness fix **passed** in game on
-the diagnostics build (`A8689BBF…`), and the final zero-log consumer build
-(`349D8BFC…`, 184,832 bytes) **passed the user's in-game retest** on game build
-2.07.03 (catches work; zero-file activity confirmed — no INI or log created).
-The v2.07.03 GitHub release (`v2.07.03`) ships the DMM and manual archives.
-See
+**Status:** v2.07.03 — published on Nexus Mods and GitHub. The reset-liveness
+fix **passed** in game on the diagnostics build (`A8689BBF…`), and the final
+zero-log consumer build (`349D8BFC…`, 184,832 bytes) **passed the user's
+in-game retest** on game build 2.07.03 (catches work; zero-file activity
+confirmed — no INI or log created). The v2.07.03 GitHub release (`v2.07.03`)
+and the Nexus Mods page ship the DMM and manual archives. See
 [`docs/STATUS.md`](https://github.com/Irutar/crimson-desert-auto-fishing/blob/main/docs/STATUS.md)
 for the live snapshot.
+
+**Download:** [Crimson Desert Auto-Fishing on Nexus Mods — our mod page (mod 5297)](https://www.nexusmods.com/crimsondesert/mods/5297)
+(DMM file `8741049`, manual file `8741064`) · [GitHub release `v2.07.03`](https://github.com/Irutar/crimson-desert-auto-fishing/releases/tag/v2.07.03).
+Nexus mod 5297 is this project's page — not the inspiration mod
+[3589](https://www.nexusmods.com/crimsondesert/mods/3589) credited below.
 
 ## Target game build
 
