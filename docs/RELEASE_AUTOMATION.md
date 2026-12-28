@@ -96,8 +96,9 @@ table together, through the security gate (policy §13).
 
 - **`build`** (no environment/secrets; `runs-on: windows-2025`;
   `outputs.version`): `actions/checkout` (`fetch-depth: 0`);
-  `actions/setup-python` (Python 3.12, x64); `python -m pip install pefile`;
-  resolve/validate version (tag `^v(\d+\.\d+\.\d+)$` must equal `kModVersion`
+  `actions/setup-python` (Python 3.12, x64); `python -m pip install
+  pefile==2024.8.26` (pinned dependency — security F4); resolve/validate
+  version (tag `^v(\d+\.\d+\.\d+)$` must equal `kModVersion`
   in `src/common.h`; tag commit must be an ancestor of `origin/main`);
   `cmd /c scripts\build-mod.bat`; `python tests\check_source.py`;
   `python tests\verify_artifact.py`; `python tests\verify_artifact.py
@@ -147,6 +148,9 @@ table together, through the security gate (policy §13).
    actions used by the workflow; the workflow requests `contents: write` only
    in the GitHub-release job. If an organization/enterprise policy caps
    `GITHUB_TOKEN`, allow read/write for this repository (default is fine).
+   *Optional hardening (recommended):* enable **"Require actions to be pinned
+   to a full-length commit SHA"** (GitHub setting `sha_pinning_required`;
+   currently off) — the workflow already pins every action by full SHA.
 3. **Settings → Environments → New environment** → name `nexus-release` →
    **Configure environment**.
 4. **Deployment branches and tags:** choose **Selected branches and tags** →
@@ -254,6 +258,15 @@ without using any secret and without creating a GitHub Release or Nexus file.
    The user's manual Nexus upload of the same verified archives remains the
    fallback. If the key is ever exposed, rotate it in Nexus and update the
    `NEXUS_API_KEY` environment secret.
+7. **Partial-publish failure (F8 — GitHub Release exists, Nexus upload failed):**
+   the `publish` job creates the GitHub Release first and uploads to Nexus
+   afterwards; if a Nexus upload step fails, the GitHub Release exists while
+   Nexus still shows the previous file version. Recovery: inspect the Nexus mod
+   `5297` file versions first; do **not** blindly re-run the job (it would
+   create duplicate Nexus versions); either fix forward with a fresh
+   gate-approved commit/tag per policy §6/permissions, or use the manual
+   fallback — upload the exact archives from the GitHub Release (identified by
+   the workflow-generated checksums) through the user's Nexus account.
 
 ## Dry run (no secrets, no publish)
 

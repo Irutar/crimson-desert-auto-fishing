@@ -33,7 +33,7 @@ jobs:
 
       - name: Install verification dependencies
         shell: pwsh
-        run: python -m pip install pefile
+        run: python -m pip install pefile==2024.8.26
 
       - name: Resolve version
         id: version

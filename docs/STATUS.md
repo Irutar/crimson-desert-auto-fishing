@@ -36,18 +36,22 @@ HEAD on GitHub is `28cd70e7` (release commit; tag `v2.07.03`). See [`product/CUS
 [`releases/2.07.03.md`](releases/2.07.03.md), and
 [`security/SECURITY_POLICY.md`](security/SECURITY_POLICY.md).
 
-**Release automation — Option B (GitHub Actions), adopted 2026-12-29:** future
-releases use the tag-triggered workflow `.github/workflows/release.yml` (tag
-`v*` push → build + checks + package → GitHub Release → Nexus file-version
-upload via the protected environment `nexus-release` secret `NEXUS_API_KEY`;
-plus a secrets-free `workflow_dispatch` build-only dry run). Policy:
+**Release automation — Option B (GitHub Actions), adopted 2026-12-29:** the
+tag-triggered workflow `.github/workflows/release.yml` (workflow **Release**,
+GitHub id `472254703`) is **committed and pushed** in `2127434`
+(tree `84951b5d…`, 2026-12-28T23:45Z): tag `v*` push → build + checks + package
+→ GitHub Release → Nexus file-version upload via the protected environment
+`nexus-release` secret `NEXUS_API_KEY`; plus a secrets-free `workflow_dispatch`
+build-only dry run; the Release body's `## Checksums` table is generated from
+the exact uploaded artifacts. Policy:
 [`security/SECURITY_POLICY.md`](security/SECURITY_POLICY.md) §13; setup + tag
 procedure: [`RELEASE_AUTOMATION.md`](RELEASE_AUTOMATION.md). The tag push
 remains security-gated (an approved `v*` tag push authorizes the workflow's
-GitHub Release + Nexus upload for that exact commit). **Remaining user action:**
-one-time GitHub setup — add the `nexus-release` environment secret
-`NEXUS_API_KEY` and the `v*` deployment tag rule (steps in
-`RELEASE_AUTOMATION.md`).
+GitHub Release + Nexus upload for that exact commit); a follow-up pins
+`pefile==2024.8.26` in the workflow (security F4). **Remaining:** (a) dry-run
+validation (Actions → Release → Run workflow); (b) user one-time GitHub setup —
+add the `nexus-release` environment secret `NEXUS_API_KEY` and the `v*`
+deployment tag rule; (c) first tag-driven release exercises publish.
 
 ## Current artifacts (v2.07.03, 2026-12-28)
 
@@ -129,7 +133,7 @@ Gates per customer-advocate reviews and architect `CODE_REVIEW.md` G3–G8:
 | [#4](https://github.com/Irutar/crimson-desert-auto-fishing/issues/4) | Add version guard, INI config, and logging | `implementation` | v0.2.0 | implementation | Open — version guard + zero-config/zero-log consumer profile done (diagnostics keeps INI/log); pending closure |
 | [#5](https://github.com/Irutar/crimson-desert-auto-fishing/issues/5) | Add optional full auto-cast/auto-hook mode | `implementation` | v0.3.0 | implementation | Open — not implemented, deferred and not advertised |
 | [#6](https://github.com/Irutar/crimson-desert-auto-fishing/issues/6) | In-game smoke test & validation checklist for build 1.0.0.4090 | `verification` | v0.4.0 | verification / user | Open — smoke test + reset-liveness PASS + final consumer retest PASS (G4); closure via approved text |
-| [#7](https://github.com/Irutar/crimson-desert-auto-fishing/issues/7) | Add CI build workflow and release packaging | `version-control` | v0.4.0 | version-control | Open — dual-archive packager built and run; GitHub release `v2.07.03` published; Option B GitHub Actions release workflow `.github/workflows/release.yml` staged (pending gate/commit) |
+| [#7](https://github.com/Irutar/crimson-desert-auto-fishing/issues/7) | Add CI build workflow and release packaging | `version-control` | v0.4.0 | version-control | Open — dual-archive packager built and run; GitHub release `v2.07.03` published; Option B GitHub Actions release workflow `.github/workflows/release.yml` committed/pushed (`2127434`; workflow `Release` active, id `472254703`); closure pending dry-run validation + first tag-driven release |
 | [#8](https://github.com/Irutar/crimson-desert-auto-fishing/issues/8) | Nexus Mods publication (manual via user account/API key) | `release` | v1.0.0 | release (orchestrator + user) | **Closed** — published: <https://www.nexusmods.com/crimsondesert/mods/5297> (mod ID `5297`, Nexus unique mod ID `38521561683121`; DMM file `8741049`, manual file `8741064`; version 2.07.03) |
 
 Issues #2–#7 are open on GitHub; #8 is closed (published on Nexus Mods). Issue/comment updates require an approved `request-text`.
@@ -158,8 +162,8 @@ Web research is complete (issue #1). Full details: [`research/RESEARCH_FINDINGS.
   - User chose **Option B**: tag-triggered GitHub Actions workflow `.github/workflows/release.yml` (push of tag `v*` → build both profiles + checks + package → GitHub Release → Nexus Mods file-version upload for mod `5297` via `Nexus-Mods/upload-action`, environment `nexus-release` secret `NEXUS_API_KEY`), plus a secrets-free `workflow_dispatch` build-only dry run.
   - Security policy amended to **v1.1**: new `SECURITY_POLICY.md` §13 "Approved GitHub Actions release workflow" (explicit user-approved exception; SHA-pinned actions, least-privilege permissions, `v*` environment tag rule, tag push remains gate-approved and authorizes the workflow's publish for that exact commit; key value never in repo/chat/logs/agents), with §2/§3/§5/§9/§12 aligned.
   - Docs added/updated: `docs/RELEASE_AUTOMATION.md` (overview, pinned action SHAs, jobs, user one-time GitHub setup, pre-tag checklist, tag-push procedure, dry run), `docs/AGENT_WORKFLOW.md` release flow, `docs/releases/2.07.03.md` operational note.
-  - Implementation staged: `.github/workflows/release.yml` (workflow `Release`; jobs `build`/`publish`; `windows-2025`; pinned actions), `tools/extract_release_notes.py`, `tests/test_extract_release_notes.py`, `.gitattributes` (`* text=auto`, `*.bat text eol=crlf`, INI `eol=crlf`).
-  - **Remaining user action:** one-time GitHub setup (Environment `nexus-release` secret `NEXUS_API_KEY` + deployment tag rule `v*`; exact steps in `docs/RELEASE_AUTOMATION.md`).
+  - Committed & pushed (**`2127434`**, tree `84951b5d…`, 2026-12-28T23:45Z): `.github/workflows/release.yml` (workflow `Release`, GitHub id `472254703`; jobs `build`/`publish`; `windows-2025`; all actions SHA-pinned), `tools/extract_release_notes.py` (strips static `## Checksums` and appends the workflow-generated authoritative checksum table from the exact artifacts), `tests/test_extract_release_notes.py` (35 assertions), `.gitattributes` (`* text=auto`, `*.bat text eol=crlf`, INI `eol=crlf`), and these docs; security follow-up pins `pefile==2024.8.26` in the workflow (F4).
+  - **Remaining:** (a) dry-run validation (`workflow_dispatch`, no secrets); (b) user one-time GitHub setup — Environment `nexus-release` secret `NEXUS_API_KEY` + deployment tag rule `v*` (exact steps in `docs/RELEASE_AUTOMATION.md`); (c) first tag-driven release exercises publish; F8 note (GitHub Release created before Nexus upload — recover by inspecting Nexus versions, never blind re-run) documented in `docs/RELEASE_AUTOMATION.md`.
 - **2026-12-28 (22:53 UTC GitHub / 23:20 UTC Nexus; 2026-12-29 local) — v2.07.03 published on GitHub + Nexus Mods: mod 5297 (user / version-control / security):**
   - GitHub: release commit `28cd70e7` (tree `48634c70…`, 63 files; `req-20261228T225033Z-a6a5f76e`) pushed; annotated tag `v2.07.03` → `28cd70e7` pushed with pre-push hook active; GitHub release <https://github.com/Irutar/crimson-desert-auto-fishing/releases/tag/v2.07.03> (id 501582180, name "Crimson Desert Auto-Fishing v2.07.03", body = approved release notes) with 5 assets — DMM ZIP 98,100 B `62B5AADE…5EE2`, manual ZIP 104,055 B `B3CF1E63…D6AD`, both `.sha256` sidecars, `2.07.03.sha256.json` (`req-20261228T225239Z-1aa3fff9`); security independently verified the published release.
   - Nexus Mods: user published the mod page and files manually (page copy, AI disclosure, uploads): <https://www.nexusmods.com/crimsondesert/mods/5297> — game domain `crimsondesert`, numeric mod ID `5297`, Nexus unique mod ID `38521561683121`, version 2.07.03; DMM-compatible MAIN file ID `8741049` (`CrimsonDesertAutoFishing-2.07.03-DMM.zip`), manual (non-DMM) file ID `8741064` (`CrimsonDesertAutoFishing-2.07.03.zip`).
@@ -214,8 +218,8 @@ Web research is complete (issue #1). Full details: [`research/RESEARCH_FINDINGS.
 
 ## Next steps
 
-1. version-control: close #8 (via approved `request-text`); remaining post-release GitHub issue updates for #2–#7 via approved `request-text`; commit the staged Option B release workflow + helper (issue #7) through the security gate.
-2. user: complete the one-time Option B GitHub setup — **Settings → Environments → `nexus-release`**: add secret `NEXUS_API_KEY` and deployment tag rule `v*` (exact steps in `docs/RELEASE_AUTOMATION.md`). Future game-build releases then go through the tag-triggered `.github/workflows/release.yml` (approved `v*` tag push → automatic GitHub Release + Nexus file-version update for mod `5297`, files `8741049` DMM / `8741064` manual).
+1. version-control: close #8 (via approved `request-text`); remaining post-release GitHub issue updates for #2–#7 via approved `request-text`; Option B workflow `2127434` is pushed — run the `workflow_dispatch` dry-run validation (Actions → Release → Run workflow on `main`, no secrets) and keep #7 open until the dry run + first tag-driven release succeed.
+2. user: complete the one-time Option B GitHub setup — **Settings → Environments → `nexus-release`**: add secret `NEXUS_API_KEY` and deployment tag rule `v*` (exact steps in `docs/RELEASE_AUTOMATION.md`); optional hardening: **Settings → Actions → General → "Require actions to be pinned to a full-length commit SHA"** (currently off). Future game-build releases then go through the tag-triggered `.github/workflows/release.yml` (approved `v*` tag push → automatic GitHub Release + Nexus file-version update for mod `5297`, files `8741049` DMM / `8741064` manual).
 3. future: optional DMM PE `VS_VERSION_INFO` polish (new artifact → new tests/release) and optional artwork copy tweak.
 
 ---
