@@ -5,24 +5,45 @@
 
 ## Phase
 
-**v0.1.0 — Research & binary verification (in progress — 1 of 2 issues closed)**
+**v0.1.0 → v0.2.0 — implementation artifacts prepared; security gate remediation in progress**
 
-Repository bootstrap and web research are complete (issue #1 closed). The
-binary-analysis agent is verifying RVAs, offsets, and the fishing state machine
-against Crimson Desert build 2.07.03 (`CrimsonDesert.exe` 1.0.0.4090). See
-[`research/RESEARCH_FINDINGS.md`](research/RESEARCH_FINDINGS.md) for the
-research summary.
+Repository bootstrap and web research are complete (issue #1 closed). Source
+code, config template, tests, and the build script exist in the working tree
+and the local build artifact passed the automated checks (`tests/check_source.py`,
+`tests/verify_artifact.py`), but nothing is committed or pushed yet: the first
+security audit returned **REJECTED** and the repository is under the security
+gate until the blocking findings (F1–F4) are remediated, re-reviewed, and
+approved. The manual **in-game smoke test (issue #6) is pending the user**.
+See [`research/RESEARCH_FINDINGS.md`](research/RESEARCH_FINDINGS.md) for the
+research summary and [`security/SECURITY_POLICY.md`](security/SECURITY_POLICY.md)
+for the outbound-action gate.
 
 ## Agent team
 
 | Agent | Role | Status | Current task | Output |
 | --- | --- | --- | --- | --- |
-| Orchestrator | Plans, delegates, integrates, reports | Active | Coordinating v0.1.0; handing research to binary-analysis | Session plan, decisions |
+| Orchestrator | Plans, delegates, integrates, reports | Active | Coordinating security remediation; verifies gate approvals before egress | Session plan, gate verifications |
 | web-research | Public-source research (Nexus 3589, reference repo, build timeline) | Completed | Issue #1 closed | [`docs/research/RESEARCH_FINDINGS.md`](research/RESEARCH_FINDINGS.md) |
-| binary-analysis | Verify RVAs, offsets, state machine on 2.07.03 / 1.0.0.4090 | Running | Issue #2 | Verified hook table (`analysis/`, git-ignored) |
-| implementation | C++ ASI mod source | Queued | Blocked on #2 (verified offsets) | — |
-| version-control | Git/GitHub, issues, STATUS.md, CI, releases | Active | Docs sync: research findings, close #1 | Issues #1–#8, commits, docs |
-| verification | In-game smoke tests | Waiting | Issue #6 (v0.4.0) | — |
+| binary-analysis | Verify RVAs, offsets, state machine on 2.07.03 / 1.0.0.4090 | Delivered | Hook table verified for 2.07.03 (issue #2 still open on GitHub) | Analysis notes (`analysis/`, git-ignored) |
+| implementation | C++ ASI mod source, config, tests, build script | Active | F3 build-script fix (env-driven `VCVARS64` / vswhere) | `src/`, `tests/`, `tools/`, `config/`, `scripts/build-mod.bat` (uncommitted) |
+| security | Security Reviewer: audits snapshots, writes verdicts, owns gate helper + pre-push hook | Active | Baseline audit REJECTED; awaiting remediation request | Audit report, approval records (session security dir) |
+| version-control | Git/GitHub, issues, STATUS.md, CI, releases | Active | F1 history rewrite done; F2/F4 fixes applied; staging + gate request next | Rewritten history, docs, `sync-progress.ps1` |
+| verification | In-game smoke tests | Waiting | Issue #6 — pending user in-game test | — |
+
+## Security gate
+
+Policy: [`docs/security/SECURITY_POLICY.md`](security/SECURITY_POLICY.md) (v1.0) — every outbound action (commit + push, tags, force-push, history rewrite, GitHub API writes, Nexus uploads) needs a content-bound `APPROVED` record from the Security Reviewer, verified by the Orchestrator immediately before acting. `scripts/sync-progress.ps1` enforces it fail-closed (`verify-git --staged` before commit, `verify-git --commit HEAD` before push); the `.git/hooks/pre-push` hook re-checks every pushed commit.
+
+**Baseline audit verdict: REJECTED** — request `req-20261228T200332Z-a71943ff` (snapshot `9a04db78…`). Remediation status of the blocking findings:
+
+| ID | Finding | Owner | Status |
+| --- | --- | --- | --- |
+| F1 | Personal email in commit metadata | version-control + user | **Fixed locally** — repo-local noreply identity (`37962301+Irutar@users.noreply.github.com`), 3 commits rewritten (`6da7037→5c1ebb8`, `bbd80ec→92ed405`, `c7fd78d→edbad34`; trees/messages/dates unchanged), reflogs expired, dangling objects pruned; **force-push pending separate approval** |
+| F2 | Incomplete `.gitignore` | version-control | **Fixed locally** — secrets/credentials/archives/binaries/IDE patterns added; `config/CrimsonDesertAutoFishing.ini` stays tracked |
+| F3 | Machine-specific `E:\…\vcvars64.bat` path | implementation + version-control | **Fixed locally** — `scripts/build-mod.bat` is env/vswhere-driven; README build section now generic (`VCVARS64` env var or `vswhere`) |
+| F4 | `sync-progress.ps1` did not consult the gate | version-control | **Fixed locally** — fail-closed `verify-git --staged` / `verify-git --commit HEAD`; workflow docs updated |
+
+**Pending:** confirm build-script fix → stage full tree → `request-git` → Security Reviewer verdict → Orchestrator `verify-git` → commit + push (remote still serves the old history until the separately approved force-push). No outbound action until approval.
 
 ## GitHub milestones
 
@@ -66,6 +87,11 @@ Web research is complete (issue #1). Full details: [`research/RESEARCH_FINDINGS.
 
 ## Completed milestones / log
 
+- **2026-12-28 — Security gate baseline + remediation (version-control + security):**
+  - Baseline security audit (`req-20261228T200332Z-a71943ff`) returned **REJECTED** with blocking findings F1–F4 (commit email PII, `.gitignore`, machine-specific build path, ungated sync script); policy v1.0 adopted in `docs/security/SECURITY_POLICY.md`.
+  - F1 fixed locally: repo-local noreply identity set (global config untouched); commits rewritten `6da7037→5c1ebb8`, `bbd80ec→92ed405`, `c7fd78d→edbad34` (author/committer email only; trees, messages, names, dates identical); reflogs expired and unreachable objects pruned; no personal email remains in any git object.
+  - F2/F4 fixed locally: hardened `.gitignore`; `scripts/sync-progress.ps1` now verifies the staged tree and the commit via `security_gate.py` before pushing; `docs/AGENT_WORKFLOW.md` documents the gate for all Git/GitHub/Nexus actions.
+  - No push yet: the staged snapshot must be re-requested, approved, and verified; history force-push needs its own approval.
 - **2026-12-28 — Web research complete (issue #1 closed, web-research):**
   - Documented Nexus #3589 "Auto Fishing", the necroin reference repo, the CDAL build timeline (2.03.02 → 2.07.03), competing fishing mods, and the ASI modding stack in [`docs/research/RESEARCH_FINDINGS.md`](research/RESEARCH_FINDINGS.md).
   - Key result: the reference implementation hooks the wrong function (`0x14C1C50` vs `0x14C1C00`); current build is 2.07.03 / EXE 1.0.0.4090, and the original Nexus mod refuses newer builds.
@@ -78,11 +104,12 @@ Web research is complete (issue #1). Full details: [`research/RESEARCH_FINDINGS.
 
 ## Next steps
 
-1. binary-analysis: complete issue #2 — verify `CheckSuccessCatchByFishing` (`0x14C1C00`), the 9 hook points, the state machine, and auto-cast feasibility on 2.07.03 / EXE 1.0.0.4090.
-2. implementation: start issue #3 (core ASI) once #2 is verified.
-3. version-control: sync progress at each milestone; update this file and issues; prepare CI (issue #7) and releases.
-4. verification/user: run issue #6 smoke test on build 2.07.03 (EXE 1.0.0.4090).
+1. orchestration/security: confirm the implementation build-script fix (F3) is complete; version-control stages the full tree and creates a `request-git` gate request.
+2. security: review the staged snapshot (all files) and the F1 history-remediation manifest; record `APPROVED` (or `REJECTED` with findings).
+3. orchestrator: `security_gate.py verify-git --staged` → commit via `scripts/sync-progress.ps1` → `verify-git --commit <sha>` → push; force-push the rewritten history only after its separate approval.
+4. user: run the pending in-game smoke test on build 2.07.03 (EXE 1.0.0.4090) — issue #6 — and report results for the log.
+5. version-control: after the approved push, update issue checklists (#2–#4), close verified issues, and prepare CI (issue #7) and release packaging.
 
 ---
 
-*Last updated: 2026-12-28 20:45 UTC (version-control agent)*
+*Last updated: 2026-12-28 20:15 UTC (version-control agent)*

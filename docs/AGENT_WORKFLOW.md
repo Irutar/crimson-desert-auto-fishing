@@ -53,6 +53,43 @@ A session-local dashboard visualizes the agent team at <http://127.0.0.1:8765/>:
 
 To stop an agent during a run, the user tells the orchestrator `kill <agent-name>`.
 
+## Security gate (all outbound actions)
+
+Nothing leaves this machine — GitHub, Nexus Mods, or any other external
+system — without a content-bound approval from the Security Reviewer. The full
+policy is [`docs/security/SECURITY_POLICY.md`](security/SECURITY_POLICY.md);
+the helper is `security_gate.py` in the session security directory
+(`%USERPROFILE%\.copilot\session-state\<session>\files\security`, overridable
+with `$env:AF_SECURITY_DIR`).
+
+This covers **every** Git, GitHub, and Nexus Mods action: commit + push, tag,
+force-push, history rewrites, issue/comment/PR/release create or edit, any
+GitHub API write, and Nexus Mods page edits or uploads.
+
+Standard flow — request → security verdict → orchestrator verify → push:
+
+1. **Prepare + request (requester):** make the change, `git add -A`, then
+   `security_gate.py request-git --repo . --requested-by <agent> --purpose "..."`
+   with the full intended commit message including the trailer. For issues,
+   comments, PRs, releases, or Nexus text use `request-text --file <draft>`
+   against the exact UTF-8 draft (no BOM).
+2. **Verdict (Security Reviewer):** the reviewer records `APPROVED` or
+   `REJECTED` for that exact snapshot (`record-approval`). No agent may
+   self-approve, and a chat statement is never approval.
+3. **Verify (Orchestrator):** immediately before acting, the orchestrator runs
+   `security_gate.py verify-git --repo . --staged` (before commit),
+   `verify-git --repo . --commit <sha>` (before push), or
+   `verify-text --file <draft>` (before posting) and reads the approval record.
+4. **Execute** only the verified snapshot — no edits in between.
+
+No approval = no push, post, or upload. Any change after approval (one file
+byte, the commit message, a draft character) invalidates it: new snapshot →
+new request. A `REJECTED` verdict goes back to the owning agent for fixes and
+a fresh request. History rewrites and force-pushes are outbound actions too and
+need their own approval. A pre-push hook (`.git/hooks/pre-push`, local only)
+re-runs `verify-git --commit <sha>` and blocks unapproved pushes as defense in
+depth — never bypass it with `--no-verify`.
+
 ## Persisting progress
 
 `scripts/sync-progress.ps1` is the standard way to commit and push progress
@@ -62,15 +99,29 @@ from any agent:
 .\scripts\sync-progress.ps1 -Message "feat: describe change"
 ```
 
-It stages everything (`git add -A`), commits with the required
-`Co-authored-by: Copilot` trailer, pushes `origin main`, and prints the commit
-hash. Git-ignored paths (`ref/`, `analysis/`, `build/`, logs, binaries) never
-leave this machine.
+The script enforces the security gate fail-closed and then:
+
+1. stages everything (`git add -A`);
+2. runs `security_gate.py verify-git --staged` and aborts **without
+   committing** unless the staged tree has a valid `APPROVED` record;
+3. commits with the message plus the required `Co-authored-by: Copilot` trailer;
+4. re-runs `verify-git --commit HEAD` (exact tree and commit message); if that
+   fails the local commit is rolled back (soft reset) and nothing is pushed;
+5. pushes `origin main` and prints the commit hash.
+
+It locates `security_gate.py` via `$env:AF_SECURITY_DIR` (a directory
+containing the helper) or, when unset, the most recently updated
+`%USERPROFILE%\.copilot\session-state\*\files\security\security_gate.py`. If
+the helper or Python cannot be found the script fails closed (exit code 1):
+nothing is committed or pushed. `-Message` must match the commit message of
+the approved request. Git-ignored paths (`ref/`, `analysis/`, `build/`,
+`dist/`, logs, binaries, archives, secrets) never leave this machine.
 
 Rules for every agent:
 
-- Never commit `ref/`, `analysis/`, build outputs, binaries, or logs.
+- Never commit `ref/`, `analysis/`, build outputs, binaries, archives, logs, or secrets.
 - Never modify other agents' source files, game files, or other mods in `bin64`.
+- Never push, post, or upload without an `APPROVED` security record for the exact snapshot.
 - Keep issue checklists and `docs/STATUS.md` current as milestones complete.
 - Every commit carries the `Co-authored-by` trailer.
 
@@ -78,6 +129,7 @@ Rules for every agent:
 
 1. Implementation and verification issues for a milestone are closed.
 2. `docs/STATUS.md` and `CHANGELOG.md` are updated.
-3. A release commit is tagged (`vX.Y.Z`) and pushed; the CI build and GitHub
-   Release are handled by the version-control agent.
-4. The Nexus Mods upload is performed manually through the user account (issue #8).
+3. The exact snapshot is approved by the Security Reviewer and verified by the
+   orchestrator; the release commit is tagged (`vX.Y.Z`) and pushed.
+4. Nexus Mods text and assets are draft-reviewed (`request-text`); the actual
+   upload is performed manually through the user account (issue #8).

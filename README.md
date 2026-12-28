@@ -56,15 +56,25 @@ Requirements:
 - No package manager needed: [MinHook](https://github.com/TsudaKageyu/minhook)
   is vendored in [`third_party/minhook`](third_party/minhook) (BSD-2-Clause)
 
-From the repository root, initialize the x64 MSVC environment:
+From the repository root, run the build script. It discovers the MSVC x64
+toolchain automatically: `cl.exe` already on `PATH`, the `VCVARS64`
+environment variable (full path to your Visual Studio `vcvars64.bat`), a
+`vswhere` lookup, or common Visual Studio install locations:
 
 ```bat
-call "E:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
+scripts\build-mod.bat
 ```
 
-Then build the ASI from the repository root. Project files and the build script
-are added during the implementation milestone; the exact build command is
-documented here once they land.
+If auto-detection fails, point `VCVARS64` at your own `vcvars64.bat` and
+re-run:
+
+```bat
+set "VCVARS64=<your Visual Studio install>\VC\Auxiliary\Build\vcvars64.bat"
+scripts\build-mod.bat
+```
+
+The script builds `build\CrimsonDesertAutoFishing.asi` and copies it with
+`CrimsonDesertAutoFishing.ini` into `dist\`.
 
 ## Documentation
 

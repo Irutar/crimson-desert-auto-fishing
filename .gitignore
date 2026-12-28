@@ -4,7 +4,7 @@ ref/
 # Scratch analysis output from the binary-analysis agent
 analysis/
 
-# Build output
+# Build output and compiled binaries
 build/
 dist/
 *.obj
@@ -12,9 +12,55 @@ dist/
 *.ilk
 *.exp
 *.lib
+*.asi
+*.dll
+*.exe
 *.log
-.vs/
 *.tmp
+
+# Secrets and credentials (never commit)
+.secrets/
+.env*
+*.env
+*.key
+*.pem
+*.pfx
+*.p12
+*.kdbx
+id_rsa*
+id_ed25519*
+credentials*.json
+*credentials*.json
+api_key*
+secrets*
+
+# Logs and archives
+logs/
+*.zip
+*.7z
+*.tar
+*.gz
+*.rar
+
+# Backup and patch leftovers
+*.bak
+*.orig
+*.rej
+
+# IDE and OS junk
+.vs/
+.vscode/
+.idea/
 *.user
 *.suo
 .DS_Store
+Thumbs.db
+desktop.ini
+
+# Dependency caches and Python bytecode
+node_modules/
+__pycache__/
+*.pyc
+
+# Local runtime config at the repo root; the tracked template is config/CrimsonDesertAutoFishing.ini
+/CrimsonDesertAutoFishing.ini
