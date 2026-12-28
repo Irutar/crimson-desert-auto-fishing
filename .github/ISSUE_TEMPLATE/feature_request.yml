@@ -1,0 +1,44 @@
+name: Feature request
+description: Suggest an idea or improvement for Crimson Desert Auto-Fishing
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What would you like?
+      description: Describe the feature or improvement you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful?
+      description: Explain your use case or what problem this solves for you.
+    validations:
+      required: false
+  - type: input
+    id: game-version
+    attributes:
+      label: Game version
+      description: "Right-click CrimsonDesert.exe -> Properties -> Details -> File version."
+      placeholder: "1.0.0.4090"
+    validations:
+      required: true
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod version
+      description: Version from the release name or from the log banner in AutoFishing.log
+      placeholder: "v0.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file (optional)
+      description: "If relevant, paste the contents of AutoFishing.log from the game's bin64 folder."
+      render: text
+    validations:
+      required: false

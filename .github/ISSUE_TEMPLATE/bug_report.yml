@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a crash, stuck state, or other problem with Crimson Desert Auto-Fishing
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Please fill in as much as you can — the log file is the single most useful thing you can attach.
+  - type: input
+    id: game-version
+    attributes:
+      label: Game version
+      description: "Right-click CrimsonDesert.exe -> Properties -> Details -> File version (in the game's bin64 folder)."
+      placeholder: "1.0.0.4090"
+    validations:
+      required: true
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod version
+      description: Version from the release name or from the log banner in AutoFishing.log
+      placeholder: "v0.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem, what you expected to happen, and how to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: "Paste the contents of AutoFishing.log from the game's bin64 folder."
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: other-mods
+    attributes:
+      label: Other mods / ASI loaders installed
+      description: List any other .asi / .dll mods or ASI loaders present in bin64.
+    validations:
+      required: false

@@ -1,0 +1,20 @@
+# Untrusted third-party reference repository (local research only, never redistributed)
+ref/
+
+# Scratch analysis output from the binary-analysis agent
+analysis/
+
+# Build output
+build/
+dist/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.log
+.vs/
+*.tmp
+*.user
+*.suo
+.DS_Store
