@@ -1,6 +1,7 @@
 # Security Policy — Outbound Action Gate
 
-**Version:** 1.0 (2026-12-28)
+**Version:** 1.1 (2026-12-29) — adds §13 (Approved GitHub Actions release
+workflow, Option B) and aligns §2/§3/§5/§9/§12 with the user's decision.
 **Scope:** Crimson Desert Auto-Fishing repository, its GitHub presence
 (`Irutar/crimson-desert-auto-fishing`), and any Nexus Mods publication.
 
@@ -35,7 +36,7 @@ Orchestrator immediately before every outbound action.
 | **Security Reviewer** | dedicated security agent | Audit each requested snapshot; write `APPROVED`/`REJECTED` records; revoke approvals when needed; keep the gate helper and hook working | Modify implementation source/docs/tests/scripts; approve with open Critical/High findings; push, commit, or post externally |
 | **Orchestrator** | orchestrating agent | Validate approvals with the gate verifier before acting; execute approved outbound actions; reject stale/unverifiable approvals; route rejected work back to the owning agent | Accept approval claims without running the verifier; edit approval records; bypass the gate or `--no-verify` |
 | **Requester agents** | version-control, implementation, architect, tester, release, web-research, binary-analysis | Prepare the exact content; self-check for secrets/PII; run `git add -A` and the gate request command; apply fixes; resubmit | Call GitHub/Nexus write APIs or push directly; write or edit approval records; embed credentials |
-| **User** | project owner | Owns GitHub/Nexus accounts and credentials; performs manual Nexus uploads; makes final risk decisions | Share tokens/API keys with agents; ask agents to put credentials in files |
+| **User** | project owner | Owns GitHub/Nexus accounts and credentials; performs manual Nexus uploads (initial page/first file and any manual fallback); stores the Nexus API key as the encrypted GitHub Environment secret under §13 (Option B); makes final risk decisions | Share tokens/API keys with agents; ask agents to put credentials in files or expose secret values to any agent |
 
 ## 3. Actions that require approval
 
@@ -56,6 +57,14 @@ Every outbound action, including:
 Local work (reading files, running local checks, editing source) does not need
 an approval. A local commit intended for push is prepared against an approved
 staged tree and pushed only after the commit tree is re-verified.
+
+**Approved automation exception (§13, Option B):** an approved `v*` tag push
+authorizes the pinned GitHub Actions release workflow (`.github/workflows/`)
+to create the GitHub Release for that exact tagged commit and to upload the two
+consumer archives as a Nexus Mods file-version update via
+`Nexus-Mods/upload-action`. That is a pre-approved egress channel scoped to the
+tagged commit; the tag push itself still requires a normal `APPROVED` git
+record, and every other outbound action remains individually gated.
 
 ## 4. Snapshot model
 
@@ -127,8 +136,11 @@ record `APPROVED` while any such finding is present in `findings`.
   cookies, private keys, certificates, `.env*`, `.secrets/`, credential stores,
   authenticator secrets, webhook URLs. The GitHub token is obtained only in
   memory via `git credential fill` and is never echoed, logged, written to a
-  file, or included in a draft. The Nexus Mods API key is handled manually by
-  the user only and is never given to an agent.
+  file, or included in a draft. The Nexus Mods API key is user-managed: under
+  §13 (Option B) the user stores it only as the encrypted GitHub Environment
+  secret `NEXUS_API_KEY` in the protected environment `nexus-release`; the
+  value is never committed, never written into workflow files/scripts/docs/
+  logs/chat, never printed, and never shared with or read by any agent.
 - **Personal data:** personal email addresses, full legal names unless the user
   explicitly chooses to publish them, phone numbers, home addresses, local
   Windows/Unix usernames and profile paths (e.g. `C:\Users\<name>`), personal
@@ -233,8 +245,14 @@ The hook:
   (`protocol=https`, `host=github.com`); never print, log, store, or paste it.
   No credentials in remotes, scripts, config files, environment files, issues,
   PRs, comments, or screenshots. Prefer Git Credential Manager.
-- **Nexus Mods:** the API key and account are user-only; uploads and keys are
-  never handed to an agent.
+- **Nexus Mods:** the account and API key are user-owned. Under §13 (Option B,
+  2026-12-29) the user may store the API key as the encrypted GitHub
+  Environment secret `NEXUS_API_KEY` on the protected environment
+  `nexus-release`; only the pinned release workflow's publish job reads it
+  there and hands it to `Nexus-Mods/upload-action` via environment, without
+  echoing/logging it. The key value is never committed, never placed in
+  repository files or workflow YAML, never printed, and never shared with or
+  read by an agent. Manual upload by the user remains the fallback.
 - **Suspected leak:** stop all egress, notify the user to rotate/revoke the
   credential immediately, record an incident note in the session security
   directory, purge the value from files/history with an approved remediation,
@@ -266,3 +284,89 @@ themselves outbound actions subject to this gate.
 - The Security Reviewer never edits implementation files; findings are routed
   to the owning agent (implementation, architect, tester, version-control, or
   orchestrator).
+- The §13 approved release workflow is the only sanctioned automated outbound
+  channel; it may run its publish job only from a gate-approved `v*` tag push.
+  Modifying the workflow, its pinned action SHAs, its triggers/permissions, or
+  the environment/secret configuration outside §13 requires a policy
+  amendment and security review.
+
+## 13. Approved GitHub Actions release workflow (Option B — 2026-12-29)
+
+**Decision.** The user selected **Option B** for future release automation:
+the repository's GitHub Actions release workflow
+(`.github/workflows/release.yml`; operational details and pinned SHAs in
+`docs/RELEASE_AUTOMATION.md`) builds, checks, packages, creates the GitHub
+Release, and uploads the two consumer archives to Nexus Mods mod 5297 (DMM
+file `8741049`, manual file `8741064`) as new file versions. This section is
+the explicit scoped exception to the "manual-only Nexus" rule and to the
+"each outbound action needs its own pre-execution approval" rule (§1/§3); the
+user explicitly accepted the residual risk of storing the API key as an
+encrypted GitHub secret.
+
+**Approved channel — binding requirements:**
+
+1. **Triggers.** Only `push` of tags matching `v*` (`refs/tags/v*`,
+   `v<game-build>`), plus a **build-only** `workflow_dispatch` dry run that is
+   secrets-free and has no publish/upload job path. No `pull_request`,
+   `pull_request_target`, `issue_*`, `workflow_run`, scheduled, or branch-push
+   trigger may reach the secret-bearing job.
+2. **Protected environment.** The publish job declares
+   `environment: nexus-release`. The GitHub Environment `nexus-release` is
+   configured by the user with a **deployment tag rule `v*`**; required
+   reviewers are optional (default off, user choice). The Nexus API key exists
+   only as the environment secret `NEXUS_API_KEY` (encrypted on GitHub; added,
+   rotated, and deleted manually by the user; never in repo/chat/logs/
+   artifacts; never shared with or read by any agent). Adding any other secret
+   to this workflow requires a §13 amendment.
+3. **Pinning.** The workflow definition and **every** action it uses
+   (`actions/*` and third-party actions such as `Nexus-Mods/upload-action` and
+   the GitHub Release action) are pinned to a **full 40-hex commit SHA** (with
+   an optional version comment). Floating refs (`@v4`, `@main`) are forbidden.
+   Any change to the workflow file, triggers, permissions, or pinned SHAs is
+   release-gated content and must be reviewed and approved like source code.
+4. **Least privilege.** Workflow-level default `permissions: contents: read`;
+   `contents: write` only in the job that publishes the GitHub Release/assets;
+   no `packages`, `id-token`, `actions`, `deployments`, `issues`, or
+   `pull-requests` write scopes unless explicitly added to this section. The
+   Nexus secret is exposed only to the publish job/step that uploads files.
+5. **No untrusted input in shell.** No `${{ }}` expression carrying
+   issue/PR/commit/tag/dispatch-controlled text is interpolated into `run:`
+   scripts; dispatch inputs (if any) are fixed enums/short validated strings;
+   the workflow builds only the tagged commit of this repository; no PR/fork
+   code runs in the environment/secret-bearing job. The secret is passed via
+   environment/action input only and never echoed (`set -x` off around it,
+   no debug printing).
+6. **Fail closed.** The publish jobs run only after the build/check/package
+   jobs pass; build uses the repository's own `scripts\build-mod.bat`, offline
+   checks (`check_source`, `verify_artifact` consumer/diagnostics,
+   `check_consumer_runtime`, `tests/test_extract_release_notes.py`), and
+   `scripts\package-release.ps1`. The tag must match the version in
+   `src\common.h` (`kModVersion`); packaging pins the consumer artifact hash
+   and archive entry sets exactly as for a manual release; any mismatch stops
+   before release/upload. The GitHub Release body's `## Checksums` section is
+   generated by the workflow from the exact uploaded artifacts (any static
+   `## Checksums` block in the release-notes doc is stripped — docs are not a
+   published checksum source).
+7. **Egress scope.** The publish job's only external network targets are the
+   GitHub API (release/assets for this repository) and Nexus Mods upload
+   endpoints. No telemetry, no other upload target, no downloaded untrusted
+   scripts.
+8. **Gate interaction.** A tag push remains an outbound action requiring an
+   `APPROVED` `request-git` record verified by the Orchestrator; the gate
+   record binds the exact tagged commit (source + workflow file). Pushing the
+   approved tag authorizes the workflow's automatic GitHub Release + Nexus
+   file-version upload **for that exact commit only** as a pre-approved egress
+   channel. Any commit, tag, workflow, or pin change after approval needs a
+   new gate record; a rejected/failed workflow run must not be re-run with
+   changed inputs without a new approval.
+9. **Setup ownership.** The user alone creates/configures the GitHub
+   Environment `nexus-release`, adds the `NEXUS_API_KEY` secret, and sets the
+   `v*` tag rule in the GitHub UI; agents never handle secret values or
+   environment settings (setup steps: `docs/RELEASE_AUTOMATION.md`).
+
+**Residual risk accepted by the user (Option B).** The API key leaves the
+user's PC into GitHub's encrypted secret store. Mitigations above: tag-only
+trigger, `v*` environment deployment rule, SHA-pinned actions, least-privilege
+permissions, secret scoped to the publish step, never logged, manual rotation/
+revocation by the user at any time (Nexus + GitHub settings). Key value
+compromise response follows §9 (stop egress, rotate, incident note, re-audit).
