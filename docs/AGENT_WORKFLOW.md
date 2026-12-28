@@ -43,6 +43,16 @@ how work is tracked, and how progress is persisted.
 - **Durable tracking:** GitHub Issues, Milestones, and `docs/STATUS.md` remain
   the source of truth after a session ends.
 
+## Live session dashboard
+
+A session-local dashboard visualizes the agent team at <http://127.0.0.1:8765/>:
+
+- Radial orchestrator graph built by reading the session's `events.jsonl` event log
+- Auto-refreshes every 1.5 seconds
+- Click a node to see that agent's token breakdown
+
+To stop an agent during a run, the user tells the orchestrator `kill <agent-name>`.
+
 ## Persisting progress
 
 `scripts/sync-progress.ps1` is the standard way to commit and push progress

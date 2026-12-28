@@ -3,8 +3,8 @@
 Clean-room **ASI mod** for *Crimson Desert* that automates the fishing minigame:
 hook a fish and the mod skips the reel/struggle minigame for you.
 
-**Status:** in development — research & binary verification. No binary release
-exists yet; see [`docs/STATUS.md`](docs/STATUS.md) for the live snapshot.
+**Status:** in development — research complete, binary verification in progress.
+No binary release exists yet; see [`docs/STATUS.md`](docs/STATUS.md) for the live snapshot.
 
 ## Target game build
 
@@ -13,6 +13,7 @@ The mod is built for exactly one executable and refuses to touch anything else:
 | | |
 | --- | --- |
 | Game | Crimson Desert (Steam) |
+| Game build | `2.07.03` |
 | Executable | `bin64\CrimsonDesert.exe` |
 | EXE file version | `1.0.0.4090` |
 | EXE size | 326,183,832 bytes |
@@ -40,6 +41,12 @@ from `bin64`.
 After launching, check `AutoFishing.log` in `bin64`: it records the detected
 game build and whether the hooks installed successfully.
 
+### Compatibility
+
+Do not use together with other fishing ASIs (e.g., Fishbane, Demi's Easy
+Fishing, Auto Fishing) — they hook the same fishing functions. Keep only one
+fishing mod installed in `bin64` at a time.
+
 ## Building from source
 
 Requirements:
@@ -62,6 +69,7 @@ documented here once they land.
 ## Documentation
 
 - [`docs/STATUS.md`](docs/STATUS.md) — live project status, milestones, and issue tracking
+- [`docs/research/RESEARCH_FINDINGS.md`](docs/research/RESEARCH_FINDINGS.md) — research summary: existing mods, game build timeline, reference findings
 - [`docs/AGENT_WORKFLOW.md`](docs/AGENT_WORKFLOW.md) — how the multi-agent development setup works
 - [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — third-party licenses and research references
 
