@@ -6,9 +6,19 @@
 namespace af {
 namespace state {
 
-// Set once by the worker thread before any hook is enabled.
+// Fixed behavior constants used by the consumer build (zero-config). The
+// diagnostics build may override them at startup from its INI file.
+constexpr uint32_t kCatchDelayMsDefault = 350;
+constexpr uint32_t kWatchdogTimeoutMsDefault = 15000;
+
+#ifdef AF_DIAGNOSTICS
+// Diagnostics-only: apply INI overrides and per-catch logging gates. The
+// consumer build never calls these and compiles the logging out entirely.
 void Configure(uint32_t catchDelayMs, uint32_t watchdogTimeoutMs, bool logCatch);
 bool ShouldLogCatch();
+bool TryClaimCatchLog();
+bool TryClaimEventInvalidLog();
+#endif
 
 bool IsArmed();
 bool IsEventSent();
@@ -30,10 +40,6 @@ void CheckWatchdog(const char* where);
 bool TryBeginEventSend();
 void EndEventSend();
 
-// One-shot per-catch log claims (reset on Arm/Reset). TryClaimCatchLog returns
-// true once per catch so at most one CATCH line is logged at INFO level.
-bool TryClaimCatchLog();
-bool TryClaimEventInvalidLog();
 void MarkEventSent();
 
 }  // namespace state

@@ -1,5 +1,9 @@
 @echo off
-rem Builds CrimsonDesertAutoFishing.asi (x64 DLL, static CRT, vendored MinHook).
+rem Builds both CrimsonDesertAutoFishing profiles (x64 DLL, static CRT, vendored MinHook):
+rem   consumer    -> dist\CrimsonDesertAutoFishing.asi   (default; zero-config, zero-log;
+rem                  config.cpp/logger.cpp not compiled or linked; no INI packaged)
+rem   diagnostics -> dist\diagnostics\CrimsonDesertAutoFishing.asi + .ini
+rem                  (/DAF_DIAGNOSTICS; INI config + log file support)
 rem Usage: scripts\build-mod.bat   (from any directory)
 rem
 rem MSVC x64 toolchain discovery order:
@@ -93,44 +97,70 @@ exit /b 1
 :msvc_ready
 set "MH=third_party\minhook"
 set "OBJ_MH=build\obj\minhook"
-set "OBJ_MOD=build\obj\src"
-set "OUT_ASI=build\CrimsonDesertAutoFishing.asi"
+set "OBJ_CONSUMER=build\obj\consumer"
+set "OBJ_DIAG=build\obj\diagnostics"
+set "OUT_CONSUMER=build\consumer\CrimsonDesertAutoFishing.asi"
+set "OUT_DIAG=build\diagnostics\CrimsonDesertAutoFishing.asi"
 
 if exist build rmdir /s /q build
 if exist dist\CrimsonDesertAutoFishing.asi del /q dist\CrimsonDesertAutoFishing.asi
 if exist dist\CrimsonDesertAutoFishing.ini del /q dist\CrimsonDesertAutoFishing.ini
+if exist dist\diagnostics\CrimsonDesertAutoFishing.asi del /q dist\diagnostics\CrimsonDesertAutoFishing.asi
+if exist dist\diagnostics\CrimsonDesertAutoFishing.ini del /q dist\diagnostics\CrimsonDesertAutoFishing.ini
 mkdir "%OBJ_MH%" || goto :fail
-mkdir "%OBJ_MOD%" || goto :fail
+mkdir "%OBJ_CONSUMER%" || goto :fail
+mkdir "%OBJ_DIAG%" || goto :fail
+mkdir "build\consumer" || goto :fail
+mkdir "build\diagnostics" || goto :fail
 if not exist dist mkdir dist || goto :fail
+if not exist dist\diagnostics mkdir dist\diagnostics || goto :fail
 
 echo [build] Compiling MinHook (C, x64, static CRT)...
-cl /nologo /c /O2 /MT /W3 /TC /DNDEBUG /DWIN32_LEAN_AND_MEAN ^
+cl /nologo /c /O2 /MT /Gy /W3 /TC /DNDEBUG /DWIN32_LEAN_AND_MEAN ^
    /I"%MH%\include" /I"%MH%\src" /I"%MH%\src\hde" ^
    "/Fo:%OBJ_MH%\\" ^
    "%MH%\src\hook.c" "%MH%\src\buffer.c" "%MH%\src\trampoline.c" "%MH%\src\hde\hde64.c" "%MH%\src\hde\hde32.c"
 if errorlevel 1 goto :fail
 
-echo [build] Compiling mod sources (C++17, x64, static CRT)...
-cl /nologo /c /O2 /MT /W4 /std:c++17 /EHsc /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /D_CRT_SECURE_NO_WARNINGS ^
+echo [build] Compiling CONSUMER sources (C++17, x64, static CRT; no AF_DIAGNOSTICS, no config.cpp/logger.cpp)...
+cl /nologo /c /O2 /MT /Gy /W4 /std:c++17 /EHsc /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /D_CRT_SECURE_NO_WARNINGS ^
    /I"%MH%\include" /Isrc ^
-   "/Fo:%OBJ_MOD%\\" ^
+   "/Fo:%OBJ_CONSUMER%\\" ^
+   src\hooks.cpp src\main.cpp src\state.cpp src\targets.cpp src\version_guard.cpp
+if errorlevel 1 goto :fail
+
+echo [build] Compiling DIAGNOSTICS sources (C++17, x64, static CRT; /DAF_DIAGNOSTICS, config.cpp + logger.cpp)...
+cl /nologo /c /O2 /MT /Gy /W4 /std:c++17 /EHsc /DNDEBUG /DAF_DIAGNOSTICS /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /D_CRT_SECURE_NO_WARNINGS ^
+   /I"%MH%\include" /Isrc ^
+   "/Fo:%OBJ_DIAG%\\" ^
    src\config.cpp src\hooks.cpp src\logger.cpp src\main.cpp src\state.cpp src\targets.cpp src\version_guard.cpp
 if errorlevel 1 goto :fail
 
-echo [build] Linking ASI (DLL, /SUBSYSTEM:WINDOWS)...
+set "MH_OBJS=%OBJ_MH%\hook.obj %OBJ_MH%\buffer.obj %OBJ_MH%\trampoline.obj %OBJ_MH%\hde64.obj %OBJ_MH%\hde32.obj"
+
+echo [build] Linking CONSUMER ASI (no logger/config; /OPT:REF /OPT:ICF)...
 link /nologo /DLL /SUBSYSTEM:WINDOWS /MACHINE:X64 /RELEASE /OPT:REF /OPT:ICF ^
-   /OUT:"%OUT_ASI%" /IMPLIB:"build\CrimsonDesertAutoFishing.lib" ^
-   "%OBJ_MOD%\config.obj" "%OBJ_MOD%\hooks.obj" "%OBJ_MOD%\logger.obj" "%OBJ_MOD%\main.obj" ^
-   "%OBJ_MOD%\state.obj" "%OBJ_MOD%\targets.obj" "%OBJ_MOD%\version_guard.obj" ^
-   "%OBJ_MH%\hook.obj" "%OBJ_MH%\buffer.obj" "%OBJ_MH%\trampoline.obj" "%OBJ_MH%\hde64.obj" "%OBJ_MH%\hde32.obj" ^
-   bcrypt.lib
+   /OUT:"%OUT_CONSUMER%" /IMPLIB:"build\consumer\CrimsonDesertAutoFishing.lib" ^
+   "%OBJ_CONSUMER%\hooks.obj" "%OBJ_CONSUMER%\main.obj" "%OBJ_CONSUMER%\state.obj" ^
+   "%OBJ_CONSUMER%\targets.obj" "%OBJ_CONSUMER%\version_guard.obj" ^
+   %MH_OBJS% bcrypt.lib
 if errorlevel 1 goto :fail
 
-copy /Y "%OUT_ASI%" "dist\CrimsonDesertAutoFishing.asi" >nul || goto :fail
-copy /Y "config\CrimsonDesertAutoFishing.ini" "dist\CrimsonDesertAutoFishing.ini" >nul || goto :fail
+echo [build] Linking DIAGNOSTICS ASI (/DAF_DIAGNOSTICS; /OPT:REF /OPT:ICF)...
+link /nologo /DLL /SUBSYSTEM:WINDOWS /MACHINE:X64 /RELEASE /OPT:REF /OPT:ICF ^
+   /OUT:"%OUT_DIAG%" /IMPLIB:"build\diagnostics\CrimsonDesertAutoFishing.lib" ^
+   "%OBJ_DIAG%\config.obj" "%OBJ_DIAG%\hooks.obj" "%OBJ_DIAG%\logger.obj" "%OBJ_DIAG%\main.obj" ^
+   "%OBJ_DIAG%\state.obj" "%OBJ_DIAG%\targets.obj" "%OBJ_DIAG%\version_guard.obj" ^
+   %MH_OBJS% bcrypt.lib
+if errorlevel 1 goto :fail
 
-echo [build] OK: dist\CrimsonDesertAutoFishing.asi
-echo [build] OK: dist\CrimsonDesertAutoFishing.ini
+copy /Y "%OUT_CONSUMER%" "dist\CrimsonDesertAutoFishing.asi" >nul || goto :fail
+copy /Y "%OUT_DIAG%" "dist\diagnostics\CrimsonDesertAutoFishing.asi" >nul || goto :fail
+copy /Y "config\CrimsonDesertAutoFishing.ini" "dist\diagnostics\CrimsonDesertAutoFishing.ini" >nul || goto :fail
+
+echo [build] OK: dist\CrimsonDesertAutoFishing.asi (consumer: single file, zero-config, zero-log)
+echo [build] OK: dist\diagnostics\CrimsonDesertAutoFishing.asi (diagnostics)
+echo [build] OK: dist\diagnostics\CrimsonDesertAutoFishing.ini (diagnostics template)
 popd
 endlocal
 exit /b 0

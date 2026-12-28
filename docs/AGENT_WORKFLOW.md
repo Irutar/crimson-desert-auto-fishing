@@ -13,6 +13,7 @@ how work is tracked, and how progress is persisted.
 | **binary-analysis** | Independently verifies RVAs, offsets, byte signatures, hook points, and the fishing state machine against `CrimsonDesert.exe` 1.0.0.4090 (issue #2). Scratch notes live in `analysis/` (git-ignored). |
 | **implementation** | Writes the C++ ASI mod source from verified findings only (issues #3–#5). |
 | **version-control** | Owns Git, the GitHub repository, issues/milestones, `docs/STATUS.md`, CI, release packaging, tags, and changelogs. |
+| **customer-advocate** | Product challenger: reviews every customer-visible option, file, hotkey, indicator, disk write, and packaging change for necessity, resource cost, and UX; can veto a consumer release until findings are fixed or explicitly accepted by the user/orchestrator; owns [`docs/product/CUSTOMER_REVIEW.md`](product/CUSTOMER_REVIEW.md). |
 | **verification** | Runs the in-game smoke test checklist for build 1.0.0.4090 (issue #6). |
 
 ## Task tracking
@@ -125,11 +126,25 @@ Rules for every agent:
 - Keep issue checklists and `docs/STATUS.md` current as milestones complete.
 - Every commit carries the `Co-authored-by` trailer.
 
+## Consumer release gate
+
+Every customer-visible change — options, files, hotkeys, indicators, log files
+or other disk writes, packaging, and consumer README/release notes — must pass
+the customer-advocate review recorded in
+[`docs/product/CUSTOMER_REVIEW.md`](product/CUSTOMER_REVIEW.md). The advocate
+may veto a consumer release until findings are fixed or explicitly accepted by
+the user/orchestrator. The consumer build is zero-config, zero-log, one file
+(`CrimsonDesertAutoFishing.asi`) with automatic activation and logging compiled
+out; the separate diagnostics/test build lives under `dist\diagnostics\` and is
+not part of the consumer download. A consumer release requires the release gate
+checklist in that review to be satisfied and signed off.
+
 ## Release flow
 
-1. Implementation and verification issues for a milestone are closed.
-2. `docs/STATUS.md` and `CHANGELOG.md` are updated.
-3. The exact snapshot is approved by the Security Reviewer and verified by the
+1. Customer-advocate sign-off is recorded for the consumer package and README.
+2. Implementation and verification issues for a milestone are closed.
+3. `docs/STATUS.md` and `CHANGELOG.md` are updated.
+4. The exact snapshot is approved by the Security Reviewer and verified by the
    orchestrator; the release commit is tagged (`vX.Y.Z`) and pushed.
-4. Nexus Mods text and assets are draft-reviewed (`request-text`); the actual
+5. Nexus Mods text and assets are draft-reviewed (`request-text`); the actual
    upload is performed manually through the user account (issue #8).

@@ -17,8 +17,11 @@ constexpr size_t kMaxIniBytes = 64 * 1024;
 constexpr wchar_t kIniFileName[] = L"CrimsonDesertAutoFishing.ini";
 
 const char kDefaultIni[] =
-    "; Crimson Desert Auto-Fishing v0.1.0 configuration\r\n"
-    "; Created automatically when missing. Restart the game after editing.\r\n"
+    "; Crimson Desert Auto-Fishing v0.1.0 - DIAGNOSTICS/TEST BUILD ONLY configuration\r\n"
+    "; Not used by the consumer release build: the consumer ASI is zero-config and\r\n"
+    "; zero-log (no INI is shipped, read, or created; logging is compiled out).\r\n"
+    "; Used by the diagnostics build (dist\\diagnostics\\CrimsonDesertAutoFishing.asi),\r\n"
+    "; which creates this file automatically when missing. Restart the game after editing.\r\n"
     ";\r\n"
     "; Enabled=1               Master switch (0 = mod inactive, no hooks installed)\r\n"
     "; SkipStruggle=1          Skip the fishing reel/struggle minigame after a manual hook\r\n"

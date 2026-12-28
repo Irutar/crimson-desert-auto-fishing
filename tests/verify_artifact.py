@@ -1,10 +1,28 @@
 #!/usr/bin/env python3
-"""Static artifact verifier for CrimsonDesertAutoFishing.asi.
+"""Static artifact verifier for CrimsonDesertAutoFishing.asi (consumer + diagnostics profiles).
 
 Usage:
-    python tests/verify_artifact.py [path\\to\\CrimsonDesertAutoFishing.asi]
+    python tests/verify_artifact.py [--profile {consumer,diagnostics}] [path\\to\\CrimsonDesertAutoFishing.asi]
 
-Default path: dist\\CrimsonDesertAutoFishing.asi (relative to the repository root).
+Default profile: consumer, default path: dist\\CrimsonDesertAutoFishing.asi.
+Diagnostics profile default path: dist\\diagnostics\\CrimsonDesertAutoFishing.asi
+(verifies logging/config wiring, log/INI strings and write imports are present).
+
+Common checks (both profiles): PE32+ x64 DLL, exports only InitializeASI, no
+MinHook exports, allowlisted imports only, no forbidden network/registry/
+injection/persistence imports, no URL/secret strings, EXE SHA-256 constant,
+17 hook-target prologues.
+
+Consumer profile additionally audits zero-log/zero-config:
+  * no log/INI filename, config-key, or log-marker strings in the binary;
+  * no config/logger translation units or write APIs (source/import audit);
+  * write-ish imports are exactly the pinned CRT-inherent set that MSVC /MT
+    static CRT always links via UCRT stdio initialization
+    (WriteFile, FlushFileBuffers, WriteConsoleW) - any other write/create/
+    delete API fails;
+  * read-only version-guard imports (CreateFileW, ReadFile, GetFileSizeEx,
+    CloseHandle) are present.
+
 Exit code: 0 only if every check passes, 1 if any check fails, 2 if pefile is missing.
 """
 
@@ -23,7 +41,85 @@ except ImportError:
     sys.exit(2)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_ASI = REPO_ROOT / "dist" / "CrimsonDesertAutoFishing.asi"
+DEFAULT_CONSUMER_ASI = REPO_ROOT / "dist" / "CrimsonDesertAutoFishing.asi"
+DEFAULT_DIAGNOSTICS_ASI = REPO_ROOT / "dist" / "diagnostics" / "CrimsonDesertAutoFishing.asi"
+DEFAULT_ASI = DEFAULT_CONSUMER_ASI
+
+# --- Consumer zero-log / zero-config audit ----------------------------------
+
+# MSVC /MT static CRT always links the UCRT stdio initialization/teardown
+# (__acrt_initialize -> ioinit/_file/fflush/commit/write/initcon), which imports
+# these write-capable functions even for an empty DLL. Orchestrator decision
+# (Option 1): this exact pinned set is ALLOWED in the consumer ASI; any other
+# write/create/delete import fails. No mod code calls them - logger.cpp and
+# config.cpp are not compiled into the consumer, and no log/INI strings exist.
+CRT_INHERENT_WRITE_IMPORTS = frozenset({"writefile", "flushfilebuffers", "writeconsolew"})
+
+# Heuristic matching any API that can write to disk, create/delete files or
+# directories, write registry values, or write console output. Every match in
+# a consumer artifact must be in CRT_INHERENT_WRITE_IMPORTS.
+WRITE_LIKE_IMPORT_RE = re.compile(
+    r"^(?:write|flushfile|deletefile|movefile|copyfile|createdirectory|removedirectory|"
+    r"setendoffile|setfileinformation|setfileattributes|setfilevaliddata|writeprivateprofile|"
+    r"regset|regcreate|regdelete|createfilemapping|openfilemapping|truncatefile)"
+)
+
+CONSUMER_REQUIRED_READONLY_IMPORTS = ("createfilew", "readfile", "getfilesizeex", "closehandle")
+
+# Strings that must NOT appear (ASCII or UTF-16LE, case-sensitive) in the
+# consumer artifact: log/INI filenames, INI/config keys, logging API names and
+# diagnostic log markers.
+CONSUMER_FORBIDDEN_STRINGS = [
+    "CrimsonDesertAutoFishing.log",
+    "CrimsonDesertAutoFishing.ini",
+    "[AutoFishing]",
+    "Enabled=",
+    "SkipStruggle",
+    "CatchDelayMs",
+    "WatchdogTimeoutMs",
+    "LogCatch",
+    "VerboseLog",
+    "LogInit",
+    "CONFIG:",
+    "VERSION_GUARD",
+    "REFUSED",
+    "WATCHDOG",
+    "HOOK: installed",
+    "ARM: ",
+    "RESET: ",
+    "CATCH: ",
+    "INPUT_HOOK:",
+    "EVENT_SKIP:",
+]
+
+# Diagnostics profile must still carry the config/logging strings.
+DIAGNOSTICS_EXPECTED_STRINGS = [
+    "CrimsonDesertAutoFishing.log",
+    "CrimsonDesertAutoFishing.ini",
+    "[AutoFishing]",
+    "Enabled",
+    "SkipStruggle",
+    "CatchDelayMs",
+    "WatchdogTimeoutMs",
+    "LogCatch",
+    "VerboseLog",
+    "CONFIG:",
+    "VERSION_GUARD",
+    "REFUSED: executable profile mismatch",
+    "WATCHDOG",
+    "HOOK: installed",
+]
+
+DIAGNOSTICS_EXPECTED_WRITE_IMPORTS = ("writefile", "flushfilebuffers", "createfilew", "readfile")
+DIAGNOSTICS_INI_DEFAULTS = (
+    "[AutoFishing]",
+    "Enabled=1",
+    "SkipStruggle=1",
+    "CatchDelayMs=350",
+    "WatchdogTimeoutMs=15000",
+    "LogCatch=1",
+    "VerboseLog=0",
+)
 
 EXPECTED_EXE_SHA256 = "0B51531CCD56E3699C6AEE3101171CA3379A506ED5857308C35D35FB7859FE1E"
 # The 63-char suffix (without the leading zero) is the required byte fragment.
@@ -343,20 +439,46 @@ def find_bytes_variants(data_lower: bytes, text: str) -> list[tuple[str, int]]:
     return hits
 
 
+def find_bytes_exact(data: bytes, text: str) -> list[tuple[str, int]]:
+    """Find an ASCII string in raw bytes, case-sensitively, as ASCII or UTF-16LE."""
+    hits: list[tuple[str, int]] = []
+    ascii_needle = text.encode("ascii")
+    utf16_needle = text.encode("utf-16le")
+    pos = data.find(ascii_needle)
+    if pos >= 0:
+        hits.append(("ASCII", pos))
+    pos = data.find(utf16_needle)
+    if pos >= 0:
+        hits.append(("UTF-16LE", pos))
+    return hits
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Static verifier for CrimsonDesertAutoFishing.asi")
     parser.add_argument(
         "asi",
         nargs="?",
-        default=str(DEFAULT_ASI),
-        help=f"path to the ASI file (default: {DEFAULT_ASI})",
+        default=None,
+        help="path to the ASI file (default: dist\\CrimsonDesertAutoFishing.asi for consumer, "
+        "dist\\diagnostics\\CrimsonDesertAutoFishing.asi for diagnostics)",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=("consumer", "diagnostics"),
+        default="consumer",
+        help="artifact profile to audit (default: consumer)",
     )
     args = parser.parse_args()
+    profile = args.profile
 
-    asi_path = Path(args.asi)
+    if args.asi:
+        asi_path = Path(args.asi)
+    else:
+        asi_path = DEFAULT_CONSUMER_ASI if profile == "consumer" else DEFAULT_DIAGNOSTICS_ASI
     results = Results()
 
     print("== Crimson Desert Auto-Fishing artifact verification ==")
+    print(f"Profile: {profile}")
     print(f"Target: {asi_path}")
 
     if not results.check(asi_path.is_file(), f"file exists: {asi_path}", f"file not found: {asi_path}"):
@@ -520,6 +642,47 @@ def main() -> int:
                 + ", ".join(minhook_imports_seen)
             )
 
+        # --- Profile-specific import audit ----------------------------------
+        all_import_names = {name.lower() for names in import_summary.values() for name in names}
+        write_like_found = sorted(n for n in all_import_names if WRITE_LIKE_IMPORT_RE.match(n))
+        unexpected_write = sorted(set(write_like_found) - set(CRT_INHERENT_WRITE_IMPORTS))
+        missing_crt_write = sorted(set(CRT_INHERENT_WRITE_IMPORTS) - set(write_like_found))
+        if profile == "consumer":
+            results.info(
+                "write-ish imports found: "
+                + (", ".join(write_like_found) if write_like_found else "(none)")
+                + " | pinned CRT-inherent set (MSVC /MT UCRT stdio init): "
+                + ", ".join(sorted(CRT_INHERENT_WRITE_IMPORTS))
+            )
+            results.check(
+                not unexpected_write and not missing_crt_write,
+                "consumer write-ish imports are exactly the pinned CRT-inherent set "
+                "(WriteFile, FlushFileBuffers, WriteConsoleW); no other write/create/delete API",
+                "consumer write-ish import audit failed: unexpected=["
+                + (", ".join(unexpected_write) or "none")
+                + "]; missing pinned CRT set=["
+                + (", ".join(missing_crt_write) or "none")
+                + "]",
+            )
+            missing_readonly = [n for n in CONSUMER_REQUIRED_READONLY_IMPORTS if n not in all_import_names]
+            results.check(
+                not missing_readonly,
+                "consumer read-only version-guard imports present (CreateFileW, ReadFile, GetFileSizeEx, CloseHandle)",
+                "consumer read-only version-guard imports missing: " + ", ".join(missing_readonly),
+            )
+        else:
+            missing_diag_imports = [n for n in DIAGNOSTICS_EXPECTED_WRITE_IMPORTS if n not in all_import_names]
+            results.check(
+                not missing_diag_imports,
+                "diagnostics logging/config write imports present (WriteFile, FlushFileBuffers, CreateFileW, ReadFile)",
+                "diagnostics expected write imports missing: " + ", ".join(missing_diag_imports),
+            )
+            results.check(
+                not unexpected_write,
+                "diagnostics has no write APIs beyond the pinned CRT set",
+                "diagnostics unexpected write-ish imports: " + ", ".join(unexpected_write),
+            )
+
         # --- Strings -------------------------------------------------------
         url_hits = scan_patterns(data, [URL_SCHEME_RE])
         if url_hits:
@@ -548,6 +711,25 @@ def main() -> int:
         else:
             results.ok("no token, secret, or persistence indicators in artifact strings")
 
+        # --- Profile-specific string audit ----------------------------------
+        if profile == "consumer":
+            leaked: list[str] = []
+            for needle in CONSUMER_FORBIDDEN_STRINGS:
+                for encoding, offset in find_bytes_exact(data, needle):
+                    leaked.append(f"'{needle}' ({encoding}@0x{offset:X})")
+            results.check(
+                not leaked,
+                "consumer zero-log/zero-config strings absent (log/INI filenames, config keys, LogInit, log markers)",
+                "consumer forbidden log/config strings present: " + ", ".join(leaked),
+            )
+        else:
+            missing_strings = [s for s in DIAGNOSTICS_EXPECTED_STRINGS if not find_bytes_exact(data, s)]
+            results.check(
+                not missing_strings,
+                "diagnostics log/INI/config strings present (filenames, 6 config keys, log markers)",
+                "diagnostics expected log/config strings missing: " + ", ".join(missing_strings),
+            )
+
         # --- Expected EXE SHA-256 constant ---------------------------------
         data_lower = data.lower()
         hash_hits = find_bytes_variants(data_lower, REQUIRED_SHA256_FRAGMENT)
@@ -572,6 +754,26 @@ def main() -> int:
         results.info(f"hook target prologues matched: {matched_prologues}/{len(PROLOGUE_TARGETS)}")
     finally:
         pe.close()
+
+    # --- Diagnostics profile: INI template ships next to the ASI -------------
+    if profile == "diagnostics":
+        ini_path = asi_path.with_name("CrimsonDesertAutoFishing.ini")
+        ini_problems: list[str] = []
+        if not ini_path.is_file():
+            ini_problems.append(f"sibling INI missing: {ini_path}")
+        else:
+            ini_text = ini_path.read_text(encoding="ascii", errors="replace")
+            for expected in DIAGNOSTICS_INI_DEFAULTS:
+                if expected.startswith("["):
+                    if expected not in ini_text:
+                        ini_problems.append(f"missing section {expected}")
+                elif not re.search(rf"(?m)^{re.escape(expected)}\s*$", ini_text):
+                    ini_problems.append(f"missing default line {expected}")
+        results.check(
+            not ini_problems,
+            f"diagnostics INI template present next to ASI ({ini_path.name}) with 6 keys/defaults",
+            "diagnostics INI template problems: " + "; ".join(ini_problems),
+        )
 
     if results.failed == 0:
         print(f"== RESULT: PASS ({results.passed} passed) ==")

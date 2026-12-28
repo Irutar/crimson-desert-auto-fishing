@@ -3,6 +3,15 @@
 // Loaded either by an ASI loader that calls the exported InitializeASI(),
 // or by any loader that only triggers DllMain (PROCESS_ATTACH). Both paths
 // funnel into a single worker thread started exactly once.
+//
+// Build profiles (selected at compile time):
+//   - Consumer release (default): zero-config, zero-log. Only the main EXE
+//     path is resolved (for the read-only version guard); no log/INI path is
+//     constructed, no file is opened or created, and logging calls compile to
+//     no-ops. Catch delay (350 ms) and watchdog (15000 ms) are fixed constants.
+//   - Diagnostics (/DAF_DIAGNOSTICS): loads CrimsonDesertAutoFishing.ini next
+//     to the ASI (creating it with defaults when missing) and logs to
+//     CrimsonDesertAutoFishing.log.
 #include <windows.h>
 
 #include <process.h>
@@ -11,18 +20,24 @@
 #include <string>
 
 #include "common.h"
+#ifdef AF_DIAGNOSTICS
 #include "config.h"
+#endif
 #include "hooks.h"
 #include "logger.h"
+#ifdef AF_DIAGNOSTICS
 #include "state.h"
 #include "text.h"
+#endif
 #include "version_guard.h"
 
 namespace af {
 namespace {
 
-std::atomic<HMODULE> g_selfModule{nullptr};
 std::atomic<bool> g_workerStarted{false};
+
+#ifdef AF_DIAGNOSTICS
+std::atomic<HMODULE> g_selfModule{nullptr};
 
 std::wstring ParentDirectory(const std::wstring& path) {
     const size_t pos = path.find_last_of(L"\\/");
@@ -36,6 +51,7 @@ std::wstring JoinPath(const std::wstring& directory, const wchar_t* fileName) {
     if (last == L'\\' || last == L'/') return directory + fileName;
     return directory + L"\\" + fileName;
 }
+#endif  // AF_DIAGNOSTICS
 
 bool GetModulePath(HMODULE module, std::wstring& out) {
     wchar_t path[32768];
@@ -49,6 +65,7 @@ unsigned __stdcall WorkerMain(void*) {
     // Let the loader finish DllMain before touching the game image or MinHook.
     Sleep(200);
 
+#ifdef AF_DIAGNOSTICS
     HMODULE self = g_selfModule.load(std::memory_order_acquire);
     if (self == nullptr) {
         HMODULE found = nullptr;
@@ -70,6 +87,7 @@ unsigned __stdcall WorkerMain(void*) {
     LogWrite(LogLevel::Info, "INIT: module=%s", WideToUtf8(selfPath.c_str()).c_str());
     LogWrite(LogLevel::Info, "INIT: config=%s log=%s", WideToUtf8(iniPath.c_str()).c_str(),
              WideToUtf8(logPath.c_str()).c_str());
+#endif  // AF_DIAGNOSTICS
 
     std::wstring exePath;
     if (!GetModulePath(nullptr, exePath)) {
@@ -79,6 +97,7 @@ unsigned __stdcall WorkerMain(void*) {
         return 0;
     }
 
+#ifdef AF_DIAGNOSTICS
     Config config;
     ConfigSource source = ConfigSource::FallbackDefault;
     LoadOrCreateConfig(iniPath, config, source);
@@ -98,6 +117,7 @@ unsigned __stdcall WorkerMain(void*) {
         LogWrite(LogLevel::Info, "INIT: disabled by configuration (SkipStruggle=0); no hooks installed");
         return 0;
     }
+#endif  // AF_DIAGNOSTICS
 
     HMODULE game = GetModuleHandleW(nullptr);
     if (game == nullptr) {
@@ -117,8 +137,10 @@ unsigned __stdcall WorkerMain(void*) {
         return 0;
     }
 
+#ifdef AF_DIAGNOSTICS
     LogWrite(LogLevel::Info, "READY: %s v%s active (CatchDelayMs=%u, WatchdogTimeoutMs=%u)", kModName, kModVersion,
              config.catchDelayMs, config.watchdogTimeoutMs);
+#endif
     return 0;
 }
 
@@ -137,12 +159,17 @@ void EnsureWorkerStarted() {
 }  // namespace af
 
 using af::EnsureWorkerStarted;
+#ifdef AF_DIAGNOSTICS
 using af::g_selfModule;
+#endif
 
 extern "C" BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
+    (void)hinstDLL;
     (void)lpvReserved;
     if (fdwReason == DLL_PROCESS_ATTACH) {
+#ifdef AF_DIAGNOSTICS
         g_selfModule.store(hinstDLL, std::memory_order_release);
+#endif
         DisableThreadLibraryCalls(hinstDLL);
         EnsureWorkerStarted();
     }

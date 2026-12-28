@@ -21,10 +21,20 @@ namespace {
 constexpr DWORD kSha256Length = 32;
 constexpr size_t kHashChunkSize = 1u << 20;  // 1 MiB
 
+#ifdef AF_DIAGNOSTICS
 bool Refuse(const std::string& detail) {
     LogWrite(LogLevel::Error, "REFUSED: executable profile mismatch: %s", detail.c_str());
     return false;
 }
+#define AF_REFUSE(...) Refuse(Format(__VA_ARGS__))
+#else
+// Consumer build: the refusal is silent (fail closed, hooks not installed) and
+// no diagnostic detail strings are formatted.
+bool Refuse() {
+    return false;
+}
+#define AF_REFUSE(...) Refuse()
+#endif
 
 std::string Format(const char* fmt, ...) {
     char buffer[1024];
@@ -199,7 +209,9 @@ bool ComputeFileSha256(const std::wstring& path, uint64_t expectedSize, char out
 }
 
 bool VerifyPrologues(uintptr_t base, std::string& error) {
+#ifdef AF_DIAGNOSTICS
     size_t verified = 0;
+#endif
     for (size_t i = 0; i < kVerifiedTargetCount; ++i) {
         const VerifiedTarget& target = kVerifiedTargets[i];
         if (!IsGameExecutableRange(base, profile::kSizeOfImage, target.rva, kPrologueSize)) {
@@ -214,38 +226,44 @@ bool VerifyPrologues(uintptr_t base, std::string& error) {
                            expectedHex.c_str(), actualHex.c_str());
             return false;
         }
+#ifdef AF_DIAGNOSTICS
         ++verified;
+#endif
     }
+#ifdef AF_DIAGNOSTICS
     LogWrite(LogLevel::Info, "VERSION_GUARD: prologues verified %zu/%zu", verified, kVerifiedTargetCount);
+#endif
     return true;
 }
 
 }  // namespace
 
 bool VerifyGameProfile(const std::wstring& exePath, uintptr_t gameBase) {
+#ifdef AF_DIAGNOSTICS
     const std::string exeUtf8 = WideToUtf8(exePath.c_str());
     LogWrite(LogLevel::Info, "VERSION_GUARD: checking executable %s", exeUtf8.c_str());
+#endif
 
-    if (gameBase == 0) return Refuse("main module base is null");
+    if (gameBase == 0) return AF_REFUSE("main module base is null");
     if (gameBase != profile::kImageBase) {
-        return Refuse(Format("main module loaded at 0x%llX, expected fixed base 0x%llX",
-                             static_cast<unsigned long long>(gameBase),
-                             static_cast<unsigned long long>(profile::kImageBase)));
+        return AF_REFUSE("main module loaded at 0x%llX, expected fixed base 0x%llX",
+                         static_cast<unsigned long long>(gameBase),
+                         static_cast<unsigned long long>(profile::kImageBase));
     }
 
     std::string error;
-    if (!VerifyMappedHeaders(gameBase, error)) return Refuse(error.c_str());
+    if (!VerifyMappedHeaders(gameBase, error)) return AF_REFUSE("%s", error.c_str());
 
     char sha256Hex[65]{};
-    if (!ComputeFileSha256(exePath, profile::kExeSize, sha256Hex, error)) return Refuse(error.c_str());
+    if (!ComputeFileSha256(exePath, profile::kExeSize, sha256Hex, error)) return AF_REFUSE("%s", error.c_str());
     if (_stricmp(sha256Hex, profile::kSha256) != 0) {
-        return Refuse(Format("SHA-256 %s != expected %s (file size %llu)", sha256Hex, profile::kSha256,
-                             static_cast<unsigned long long>(profile::kExeSize)));
+        return AF_REFUSE("SHA-256 %s != expected %s (file size %llu)", sha256Hex, profile::kSha256,
+                         static_cast<unsigned long long>(profile::kExeSize));
     }
     LogWrite(LogLevel::Info, "VERSION_GUARD: file size %llu and SHA-256 match",
              static_cast<unsigned long long>(profile::kExeSize));
 
-    if (!VerifyPrologues(gameBase, error)) return Refuse(error.c_str());
+    if (!VerifyPrologues(gameBase, error)) return AF_REFUSE("%s", error.c_str());
 
     LogWrite(LogLevel::Info,
              "VERSION_GUARD: PASS exe=%s size=%llu sha256=%s timestamp=0x%08X sizeofimage=0x%X prologues=%zu/%zu",

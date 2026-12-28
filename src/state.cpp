@@ -14,12 +14,16 @@ std::atomic<bool> g_armed{false};
 std::atomic<uint64_t> g_catchStartMs{0};
 std::atomic<bool> g_eventSent{false};
 std::atomic<bool> g_eventSending{false};
+
+#ifdef AF_DIAGNOSTICS
 std::atomic<bool> g_catchLogged{false};
 std::atomic<bool> g_eventInvalidLogged{false};
-
-std::atomic<uint32_t> g_catchDelayMs{350};
-std::atomic<uint32_t> g_watchdogTimeoutMs{15000};
 std::atomic<bool> g_logCatch{true};
+#endif
+
+// Consumer build: fixed internal constants (zero-config).
+std::atomic<uint32_t> g_catchDelayMs{kCatchDelayMsDefault};
+std::atomic<uint32_t> g_watchdogTimeoutMs{kWatchdogTimeoutMsDefault};
 
 uint64_t NowMs() {
     return GetTickCount64();
@@ -27,6 +31,7 @@ uint64_t NowMs() {
 
 }  // namespace
 
+#ifdef AF_DIAGNOSTICS
 void Configure(uint32_t catchDelayMs, uint32_t watchdogTimeoutMs, bool logCatch) {
     g_catchDelayMs.store(catchDelayMs, std::memory_order_relaxed);
     g_watchdogTimeoutMs.store(watchdogTimeoutMs, std::memory_order_relaxed);
@@ -36,6 +41,17 @@ void Configure(uint32_t catchDelayMs, uint32_t watchdogTimeoutMs, bool logCatch)
 bool ShouldLogCatch() {
     return g_logCatch.load(std::memory_order_relaxed);
 }
+
+bool TryClaimCatchLog() {
+    bool expected = false;
+    return g_catchLogged.compare_exchange_strong(expected, true, std::memory_order_acq_rel);
+}
+
+bool TryClaimEventInvalidLog() {
+    bool expected = false;
+    return g_eventInvalidLogged.compare_exchange_strong(expected, true, std::memory_order_acq_rel);
+}
+#endif  // AF_DIAGNOSTICS
 
 bool IsArmed() {
     return g_armed.load(std::memory_order_acquire);
@@ -67,6 +83,9 @@ bool IsForceReady(uint64_t* elapsedMsOut) {
 }
 
 bool Arm(const char* reason, int p2Flag) {
+    (void)reason;
+    (void)p2Flag;
+
     // CATCH_ING is a per-tick state handler, so this must be a transition only:
     // when already armed, leave startMs/eventSent untouched for this episode.
     bool expected = false;
@@ -80,28 +99,41 @@ bool Arm(const char* reason, int p2Flag) {
 
     const uint64_t now = NowMs();
     g_eventSent.store(false, std::memory_order_relaxed);
+#ifdef AF_DIAGNOSTICS
     g_catchLogged.store(false, std::memory_order_relaxed);
     g_eventInvalidLogged.store(false, std::memory_order_relaxed);
+#endif
     g_catchStartMs.store(now == 0 ? 1 : now, std::memory_order_relaxed);
     LogWrite(LogLevel::Info, "ARM: %s p2_flag=%d", reason, p2Flag);
     return true;
 }
 
 void Reset(const char* reason) {
+    (void)reason;
+
     const bool wasArmed = g_armed.exchange(false, std::memory_order_acq_rel);
+#ifdef AF_DIAGNOSTICS
     const uint64_t start = g_catchStartMs.exchange(0, std::memory_order_relaxed);
     const bool eventSent = g_eventSent.exchange(false, std::memory_order_relaxed);
     g_catchLogged.store(false, std::memory_order_relaxed);
     g_eventInvalidLogged.store(false, std::memory_order_relaxed);
+#else
+    g_catchStartMs.store(0, std::memory_order_relaxed);
+    g_eventSent.store(false, std::memory_order_relaxed);
+#endif
     if (!wasArmed) return;
 
+#ifdef AF_DIAGNOSTICS
     const uint64_t now = NowMs();
     const uint64_t elapsed = (start != 0 && now >= start) ? (now - start) : 0;
     LogWrite(LogLevel::Info, "RESET: %s armedFor=%llums eventSent=%d", reason, static_cast<unsigned long long>(elapsed),
              eventSent ? 1 : 0);
+#endif
 }
 
 void CheckWatchdog(const char* where) {
+    (void)where;
+
     if (!g_armed.load(std::memory_order_acquire)) return;
     const uint64_t start = g_catchStartMs.load(std::memory_order_acquire);
     if (start == 0) return;
@@ -120,8 +152,10 @@ void CheckWatchdog(const char* where) {
     if (!g_armed.compare_exchange_strong(expectedArmed, false, std::memory_order_acq_rel)) return;
 
     g_eventSent.store(false, std::memory_order_relaxed);
+#ifdef AF_DIAGNOSTICS
     g_catchLogged.store(false, std::memory_order_relaxed);
     g_eventInvalidLogged.store(false, std::memory_order_relaxed);
+#endif
     LogWrite(LogLevel::Warn, "WATCHDOG: armed for %llums (> %ums) at %s; auto-reset",
              static_cast<unsigned long long>(elapsed), timeout, where);
 }
@@ -133,16 +167,6 @@ bool TryBeginEventSend() {
 
 void EndEventSend() {
     g_eventSending.store(false, std::memory_order_release);
-}
-
-bool TryClaimCatchLog() {
-    bool expected = false;
-    return g_catchLogged.compare_exchange_strong(expected, true, std::memory_order_acq_rel);
-}
-
-bool TryClaimEventInvalidLog() {
-    bool expected = false;
-    return g_eventInvalidLogged.compare_exchange_strong(expected, true, std::memory_order_acq_rel);
 }
 
 void MarkEventSent() {

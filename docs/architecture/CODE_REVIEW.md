@@ -1,165 +1,188 @@
-﻿# Code Review — v0.1.0 FINAL
+﻿# Code Review — v0.1.0 final consumer-build architecture review
 
-Snapshot: 2026-12-28 20:55 UTC. Final source reviewed: `src/hooks.cpp`
-(25,394 B), `src/state.{h,cpp}`, `src/main.cpp` (5,764 B), `src/common.h`
-(3,536 B), `src/targets.cpp` (2,739 B), `src/version_guard.{h,cpp}`,
-`src/config.{h,cpp}`, `src/logger.{h,cpp}`, `src/memory.h`, `src/text.h`.
+Snapshot: 2026-12-28 20:41 UTC (21:41 CET). Reviewed: final `src/*` (dual-profile split),
+`scripts/build-mod.bat`, `tests/*`, `tools/check_build_compat.py`, artifacts
+under `dist/`. Reviewer independently re-ran the static/runtime checks and
+inspected the built binaries (dumpbin exports/imports, string scan, hashes).
+Product decision source: `docs/product/CUSTOMER_REVIEW.md`; architecture
+contract: `docs/architecture/ARCHITECTURE.md`; criteria:
+`docs/architecture/ACCEPTANCE_CRITERIA.md`.
 
-Artifact verified by reviewer:
-`dist/CrimsonDesertAutoFishing.asi` — 216,576 bytes, SHA-256
-`E9914E39C1AA3CAD034FCD4A9614C15F782007A8A3AA9714683AE02E466E63C7`
-(final rebuild after the F3 `scripts/build-mod.bat` hardening; the earlier
-`F825A18A...E16543` hash is stale — same size, different PE timestamp);
-`dist/CrimsonDesertAutoFishing.ini` — 726 bytes.
+## Verdict
 
-Automated evidence re-run by reviewer on the final tree:
-- `python tests/check_source.py` → PASS (22 checks), exit 0.
-- `python tests/verify_artifact.py` → PASS (30 checks), exit 0; exports (1):
-  `InitializeASI`; imports: `bcrypt.dll` (7) + `kernel32.dll` (97) only;
-  17/17 prologues present in the artifact.
-- `dumpbin /exports` → only `InitializeASI`; `/imports` → `KERNEL32.dll`,
-  `bcrypt.dll` only (independent confirmation).
-- Implementer-reported `tools/check_build_compat.py` → 24 checks PASS
-  (not re-run here: hashes the 326 MB EXE; prior run showed 17/17 prologues).
+- **Consumer build (`dist\CrimsonDesertAutoFishing.asi`): READY FOR THE
+  SMOKE-TEST / FINAL-RETEST STAGE — NOT release-ready.** Architecture, Option 1
+  import policy, compile-time isolation, and all automated criteria pass at
+  this snapshot. Release is gated on pending user in-game tests (issue #6
+  diagnostics smoke test, then mandatory consumer retest), in-game zero-file/
+  resource measurement, and product/docs sign-offs (G3–G7 below).
+- **Diagnostics/test build (`dist\diagnostics\...`): ready to serve as the
+  smoke-test artifact**; all automated checks PASS.
 
-## Final verdict
+## Artifact identity (verified by reviewer)
 
-**APPROVED — ready for in-game smoke test (issue #6).** Both High findings and
-all six Medium findings from the 20:50 review are fixed with sound
-implementations; a regression pass over the changed areas found no new High or
-Medium issues. Remaining items are Low/informational and do not block manual
-acceptance testing.
+| Artifact | Size (B) | SHA-256 (verified) |
+| --- | --- | --- |
+| `dist\CrimsonDesertAutoFishing.asi` (consumer) | 184,320 | `B94ACE93146EF642746BA8312DCBCAEC9D6289B847B1DE70D0F85F52103BE101` |
+| `dist\diagnostics\CrimsonDesertAutoFishing.asi` | 217,088 | `EC317185FE379ACBDA6A6AEAAAD74CB80860197680337D256C4F42BFC39E1119` |
+| `dist\diagnostics\CrimsonDesertAutoFishing.ini` | 1,009 | `221D867724A5506B06BE2FB132DB723D4408A0B1781FA03E93FE4601C1633B0B` |
 
-## Resolved findings (confirmed in final source)
+- `dist/` contains exactly these three files (no consumer INI).
+- Installed `bin64` test build is still the older **pre-split diagnostics**
+  build (`E9914E39…`, 216,576 B); the consumer artifact is not installed. Hook
+  logic is unchanged by the split (reviewed below), but record which binary
+  the user smoke-tests or install `dist\diagnostics\` (`EC317185…` + INI).
 
-- **H1 fixed** — `state::Arm` (`src/state.cpp:69-87`) is a transition-only CAS
-  (`g_armed` false→true). Repeated per-tick `CATCH_ING` calls while armed are
-  ignored (rate-limited Debug) and never reset `g_catchStartMs` or `eventSent`.
-  Binary-analysis confirmed `CATCH_ING` (`0x14C69E0`) is per-tick, so this was
-  required.
-- **H2 fixed** — `hkPullCheck` (`src/hooks.cpp:345-351, 400-402`) returns early if
-  `p3 == nullptr`, seeds `int64_t senderSlot = (int64_t)p3`, and passes
-  `&senderSlot`. Binary-analysis confirmed the SEND_EVENT 8-byte out slot is
-  write-only (zeroed or `p3` both safe); `p3` matches native seeding.
-- **M1 fixed** — `hkReelTick1` (`src/hooks.cpp:309-316`) checks
-  `IsWritableRange(reel + 0x82, 6)` (covers `0x82..0x87`) before writing
-  `+0x82`/`+0x84`; fish ctx write remains range-checked.
-- **M2 fixed** — `hkCatchIng` (`src/hooks.cpp:84-101`) requires a successful
-  `SafeRead` of `[p2+0x21]`; `flag == 2` calls `state::Reset("CATCH_ING_STATE2")`
-  and never arms; unreadable flag → Debug log, no arm.
-- **M3 accepted** — forced `CHECK_SUCCESS`/`GET_RESULT` stay armed until a reset
-  hook or watchdog (documented in `ARCHITECTURE.md` §6); natural
-  `CHECK_SUCCESS` and `CANCEL` reset.
-- **M4 fixed** — `src/main.cpp:93-101` logs `Enabled=0` and `SkipStruggle=0`
-  separately; both install no hooks.
-- **M5 fixed** — input hook: `kMaxInputHookInstallFailures = 8`
-  (`src/hooks.cpp:112, 191-204`) → `kInputHookGaveUp` (warn, input forcing
-  off, tick overrides + forced result still work); `IsExternalJumpDetour`
-  (`src/hooks.cpp:178-189`) rejects only `E9 jmp rel32` targets outside the
-  game image (in-image thunks stay hookable); `MH_EnableHook` failure calls
-  `MH_RemoveHook` and nulls `oIsInputActive`; self-detour target recognized;
-  `TryInstallInputHook` wraps in try/catch (`src/hooks.cpp:278-289`).
-- **M6 fixed** — `ReadActionIdGlobal` (`src/hooks.cpp:124-130`) rejects
-  `0`, `0xFFFF`, `0xFFFFFFFF`, `< 0x10000` and uses fallback hashes
-  `0x04EAD8FC` / `0xD93D10D6`; `actionId` itself rejects `0` / `0xFFFFFFFF`.
-- **L1 fixed** — `g_gameBase` is `std::atomic<uintptr_t>` with `GameBase()`
-  acquire load (`src/common.h:71-75`); worker stores with release
-  (`src/main.cpp:108`).
-- **L3 fixed** — `TryBeginEventSend()` CAS + `EventSendScope` RAII destructor
-  (`src/state.cpp:129-136`, `src/hooks.cpp:339-356`) ensures one in-flight send
-  and releases on every return path; re-checks `IsEventSent()` after claiming.
-- **L9 fixed** — `IsReadableRange(eventTarget, 16)` before `SEND_EVENT`
-  (`src/hooks.cpp:365-370`).
-- **noexcept** — all detours (`AF_RESET_HANDLER` macro, `hkCatchIng`,
-  `hkIsInputActive`, `hkReelTick1`, `hkPullCheck`, `hkCheckSuccess`,
-  `hkGetResult`) are `noexcept`; only locking path (`TryInstallInputHookImpl`)
-  is guarded by try/catch in `TryInstallInputHook`.
+## Dual-profile implementation review (confirmed in final source)
 
-## Regression analysis of the fixes
+- **Build (`scripts/build-mod.bat`)**: two compile sets from one tree. Consumer
+  = `hooks.cpp main.cpp state.cpp targets.cpp version_guard.cpp` (no
+  `config.cpp`/`logger.cpp`, no `AF_DIAGNOSTICS`); diagnostics adds
+  `config.cpp logger.cpp` + `/DAF_DIAGNOSTICS`. MinHook built once (`/MT`),
+  linked into both. `/OPT:REF /OPT:ICF`; machine-agnostic MSVC discovery
+  (PATH → `VCVARS64` → `vswhere` → common locations). Copies consumer ASI to
+  `dist\`, diagnostics ASI+INI to `dist\diagnostics\`, and deletes stale
+  `dist\CrimsonDesertAutoFishing.ini`.
+- **Logger (`src/logger.h`)**: under `!AF_DIAGNOSTICS`, `LogInit`, `LogWrite`,
+  `LogWriteRateLimited`, etc. are function-like no-op macros that discard the
+  whole invocation and arguments before formatting/locking/bookkeeping; no
+  logger TU/objects linked in consumer. Diagnostics keeps the real API.
+- **State (`src/state.{h,cpp}`)**: fixed constants `kCatchDelayMsDefault = 350`
+  and `kWatchdogTimeoutMsDefault = 15000`; `Configure`/`ShouldLogCatch`/
+  `TryClaimCatchLog`/`TryClaimEventInvalidLog` are `AF_DIAGNOSTICS`-only.
+  Consumer arm-once CAS, reset, watchdog CAS, `IsForceReady`, single-flight
+  `TryBeginEventSend`/`EndEventSend`, `MarkEventSent` logic is identical
+  (reviewed line-by-line; only logging claims gated).
+- **Entry/bootstrap (`src/main.cpp`)**: consumer skips self-path/log/INI/config
+  entirely; resolves EXE path only (`GetModuleFileNameW(nullptr)`), runs
+  version guard, installs hooks, exits. `DllMain` (no `g_selfModule` in
+  consumer) and `InitializeASI` converge on the same `EnsureWorkerStarted`
+  CAS; one worker only. Diagnostics keeps log + INI + config gating.
+- **Hooks (`src/hooks.cpp`)**: logging-only blocks gated with
+  `AF_DIAGNOSTICS`; `AF_INPUT_HOOK_FAIL` avoids reason formatting in consumer
+  (calls `RecordInputHookInstallFailure(nullptr)`) while preserving bounded
+  retry/give-up state. Behavior parity confirmed for `CATCH_ING` arm/reset,
+  `REEL_TICK_1` writable checks + overrides, `PULL_CHECK` `senderSlot = p3`
+  with RAII single-flight send + readable target check, `CHECK_SUCCESS` /
+  `GET_RESULT` forced paths with cached byte write, and
+  `InstallFishingHooks` create-all/batch-enable/unwind. All detours `noexcept`.
+- **Version guard (`src/version_guard.cpp`)**: consumer `Refuse()` is silent
+  and `AF_REFUSE` drops detail formatting (`AF_DIAGNOSTICS` formats + logs);
+  validation logic unchanged and fail-closed (fixed ImageBase, mapped PE
+  headers, size + SHA-256, 17 executable-range 16-byte prologues before hooks).
+  Only file open is `CreateFileW(path, GENERIC_READ, ...)` on the game EXE
+  plus `GetFileSizeEx`/`ReadFile`/`CloseHandle`.
+- **No behavioral/signature regressions** since the 20:55 review: H1, H2,
+  M1–M6, L1, L3, L9 remain fixed (summary below).
 
-- **Arm CAS ordering** (`state.cpp:69-87`): `g_armed=true` is published before
-  `g_catchStartMs` is stored; any concurrent `IsForceReady` sees `start == 0`
-  and returns false for at most one tick. All disarm paths (`Reset`, watchdog)
-  clear `g_catchStartMs`, so a stale start never survives a full
-  arm/disarm cycle. A concurrent `Reset` racing `Arm` can leave
-  `armed=false` with a stored `startMs`; harmless because every reader checks
-  `armed` first and the next `Arm` overwrites it. OK.
-- **Watchdog CAS** (`state.cpp:104-126`): CAS `start(old)→0`, then CAS
-  `armed(true)→false`. Eliminates the common re-arm race, but a `Reset` + `Arm`
-  on another thread between the two CASes can still let the watchdog disarm the
-  fresh episode — see R1 (Low, theoretical).
-- **Event-send RAII**: `EventSendScope` lives in the same scope as every return
-  after the successful claim, so `EndEventSend()` always runs; no stuck
-  `g_eventSending`. `Reset()` does not invalidate an in-flight claim — see R2.
-- **Input hook retry/cleanup**: chain-not-ready does not consume one of the 8
-  attempts; real failures do; give-up is terminal; failed enable removes the
-  created hook; retry cadence is 1 s with mutex-protected state. No leak or
-  retry storm.
-- **Init-once**: `EnsureWorkerStarted` CAS (`main.cpp:125-136`) makes
-  `InitializeASI` (`main.cpp:151-153`) and `DllMain` (`main.cpp:139-149`)
-  converge on one worker; failed thread start resets the flag for a later
-  attempt. Version guard still runs before `InstallFishingHooks`
-  (`main.cpp:110-115`); on refusal no hooks exist and no detour can read the
-  stored `g_gameBase`.
-- **Version guard** (`version_guard.cpp`, unchanged 10,826 B): disk size +
-  SHA-256, fixed ImageBase, mapped PE headers, 17/17 executable-range 16-byte
-  prologues, `REFUSED` on any mismatch; still fail-closed.
-- **Signatures** unchanged from prior verified pass: `CHECK_SUCCESS`
-  `0x14C1C00` 1-arg `uint8_t`; `PULL_CHECK` float in XMM3; `GET_RESULT`
-  2-arg with `[*(p2+0x30)+0x90] = 1` via `SafeWrite`.
+## Option 1 import evidence (verified with dumpbin by reviewer)
 
-## Remaining issues (Low / informational; non-blocking)
+- Consumer exports: only `InitializeASI`.
+- Consumer linked DLLs: `bcrypt.dll`, `KERNEL32.dll` (no others).
+- Pinned CRT-owned write-ish imports: `WriteFile`, `FlushFileBuffers`,
+  `WriteConsoleW` (identical in an empty `/MT` probe; `/MT` retained — `/MD`
+  rejected to keep single-file design).
+- Read-only version-guard imports: `CreateFileW`, `ReadFile`, `GetFileSizeEx`,
+  `CloseHandle`. Also present: `SetFilePointerEx` (seek-only, non-write CRT
+  import; permitted).
+- No other write/create/delete API imports.
+- Diagnostics artifact separately verified (34 checks PASS): retains explicit
+  `WriteFile`/`FlushFileBuffers` logging imports and log/INI strings.
 
-**R1 (Low) — watchdog ABA window** `src/state.cpp:116-121`.
-The watchdog clears `g_catchStartMs` (CAS) and then clears `g_armed` (CAS) as
-two separate atomics. If another thread performs `Reset` then `Arm` between
-those two operations, the second CAS can disarm the new episode. Fixing this
-exactly needs one packed atomic (`{epoch, armed}`) or a generation counter.
-Requires concurrent state transitions during a watchdog expiry; single-threaded
-game dispatch makes it theoretical.
+## Consumer strings audit (reviewer scan)
 
-**R2 (Low) — in-flight event send not tied to episode**
-`src/state.cpp:90-102, 148-150`, `src/hooks.cpp:402-404`.
-`Reset()` neither clears `g_eventSending` nor bumps an epoch; if an old
-`hkPullCheck` send completes after a `Reset` + new `Arm`, `MarkEventSent()`
-sets `eventSent` for the new episode and suppresses its event. Only possible
-with cross-thread reset+arm during a send; optional epoch token in the send
-claim.
+- No `CrimsonDesertAutoFishing.log` / `.ini`, `[AutoFishing]`, `Enabled=`,
+  `SkipStruggle`, `CatchDelayMs`, `WatchdogTimeoutMs`, `LogCatch`, `VerboseLog`,
+  `LogInit`, `CONFIG:`, `VERSION_GUARD`, `REFUSED`, `WATCHDOG`, `HOOK: installed`
+  strings; no URLs/registry/named-pipe/injection strings.
+- Remaining application strings are cold-path version-guard error-format
+  strings, hook target names, and the PE export-directory module name
+  (`CrimsonDesertAutoFishing.asi`, expected) — see N1.
 
-**R3 (Low) — `_beginthreadex` from `DllMain`** `src/main.cpp:125-136`.
-CRT call under loader lock (common in ASI mods; UAL calls `InitializeASI`
-off-lock). `CreateThread` or `InitializeASI`-only would be marginally cleaner.
+## Automated evidence (reviewer re-run on final artifacts)
 
-**R4 (Low) — `kMinPlausibleActionId = 0x10000` heuristic**
-`src/hooks.cpp:113, 127`. Both CDAL fallback hashes are far above `0x10000`,
-so runtime hash values pass; confirm observed runtime action IDs during the
-smoke test for completeness.
+- `python tests/check_source.py` → PASS (30 checks), exit 0.
+- `python tests/verify_artifact.py --profile consumer` → PASS (33 checks),
+  exit 0 (exports/imports/strings/17 prologues, consumer zero-log/config audit).
+- `python tests/verify_artifact.py --profile diagnostics` → PASS (34 checks),
+  exit 0 (logging/INI wiring + diagnostics INI template present).
+- `python tests/check_consumer_runtime.py` → PASS (7 checks), exit 0
+  (separate host process loaded consumer ASI, called `InitializeASI` twice,
+  zero files created/modified next to ASI; scratch cleaned up).
+- `python tools/check_build_compat.py` → PASS (24 checks, 17/17 prologues).
+- `dumpbin` exports/imports: consumer only `InitializeASI`; imports
+  `KERNEL32` + `bcrypt` with pinned CRT set as above.
 
-**R5 (Info) — `tools/check_build_compat.py` validates the game EXE only.**
-ASI export/import/forbidden-string audit is now covered by
-`tests/verify_artifact.py` (30 checks) and `dumpbin`; docs aligned.
+## Residual risks / non-blocking notes
 
-**R6 (Info) — state-handler detours typed `void`** (not forwarding RAX).
-Disassembly tails show no computed return value (last call is a destructor);
-harmless.
+- **N1 (Low) — consumer cold-path strings:** `version_guard.cpp`'s
+  `Format`/`error` branches still compile error-detail format strings
+  (`"{name} @ RVA ... prologue mismatch..."`, `BCrypt... failed`, etc.) and
+  `hooks.cpp` `kHookSpecs` retains target names; neither is a log/INI/config
+  name/key/log-marker string and none are written or logged (silent
+  `Refuse()`), so B4 passes. Optional hardening: gate `Format`/`error` detail
+  strings under `AF_DIAGNOSTICS` as well (slightly smaller artifact).
+- **N2 (Low) — worker allocation exceptions:** `VerifyGameProfile` uses
+  `std::vector` (1 MiB buffer) / `std::string` formatting in the worker thread
+  without a try/catch in `WorkerMain`; an OOM `bad_alloc` would terminate the
+  game. Theoretical (pre-existing); wrapping the worker body in try/catch is
+  cheap hardening.
+- **N3 (Medium, measurement pending) — version-guard startup cost:** 326 MB
+  SHA-256 + read happens off the UI thread (worker, after 200 ms Sleep) but
+  in-game cost (time, CPU, no visible stall) is not yet measured; required by
+  gate G6/CUSTOMER_REVIEW F10.
+- **N4 (Process) — tested-binary identity:** installed `bin64` build is the
+  pre-split diagnostics `E9914E39…`; new diagnostics `EC317185…` and consumer
+  `B94ACE93…` have not been run in game. Smoke test can use the installed
+  pre-split build if its hash is recorded (hook logic identical), but exact-
+  artifact coverage prefers installing `dist\diagnostics\` first.
+- **N5 (Low) — pre-existing concurrency windows:** R1 watchdog ABA window and
+  R2 episode-untied in-flight event send remain unchanged (theoretical
+  cross-thread reset/arm interleavings; single-threaded game dispatch).
+- **N6 (Info) — host runtime check scope:** `check_consumer_runtime.py`
+  exercises consumer startup + silent version-guard refusal (non-game host),
+  proving no file activity; in-game zero-file/no-handle audit (acceptance D4/
+  D5, N1/N7) is still required on the real EXE.
+- **N7 (Info) — `SetFilePointerEx` import:** seek-only CRT import, not
+  write/create/delete; permitted per amended B3.
+- **N8 (Info) — `_beginthreadex` in `DllMain`:** CRT under loader lock
+  (unchanged R3); UAL calls `InitializeASI` off-lock. Acceptable.
 
-**R7 (Info) — `EventSendScope`/`std::lock_guard` under `noexcept`.** A
-`std::system_error` from `std::mutex::lock` inside a `noexcept` detour would
-terminate; practically impossible for these locks, noted only for completeness.
+## Open release gates (do not claim release-ready)
 
-## Doc alignment
+- **G3 [Pending user]** Issue #6 in-game smoke test on diagnostics build
+  (`ACCEPTANCE_CRITERIA.md` §M; install `dist\diagnostics\` or record installed
+  `E9914E39…` hash).
+- **G4 [Pending user]** Mandatory in-game retest of final consumer binary
+  `B94ACE93…` (`ACCEPTANCE_CRITERIA.md` §N: launch, first catch, 5+ catches,
+  cancel/escape/recast, restart, wrong-build fail-closed, uninstall).
+- **G5 [Partial]** Host runtime no-file check PASS (7); in-game zero-file /
+  no-handle / Process Monitor audit on the real EXE still required.
+- **G6 [Pending]** Version-guard startup cost, memory delta, FPS, thread/
+  handle budget measurements (CUSTOMER_REVIEW F10 / G6).
+- **G7 [Partial]** README and AGENT_WORKFLOW consumer guidance resolved per
+  customer-advocate §10 refresh; remaining: STATUS.md and TEST_PLAN.md sync by
+  version-control, package audit (consumer archive contains only the consumer
+  ASI + optional LICENSE/README), customer-advocate sign-off, security gate
+  approval for Git writes.
+- **G8 [Done — recorded]** Final consumer artifact hash/size recorded above
+  (`B94ACE93…`, 184,320 B); include it in release notes/package when G3–G7
+  close (never publish an untested rebuild).
 
-- `ARCHITECTURE.md` updated to final behavior: transition-only arming, bounded
-  input-hook retry/give-up, external-jump rejection, event-target readability
-  check, action-ID sentinel/fallback rule, atomic `g_gameBase`, single-flight
-  event send.
-- `ACCEPTANCE_CRITERIA.md` already matches: `SkipStruggle=0` = no hooks,
-  `check_build_compat.py` = EXE validator, artifact audit via
-  `tests/verify_artifact.py`/dumpbin.
+## Prior review findings (status unchanged)
 
-## Open items
+H1 (transition-only arm CAS), H2 (`senderSlot = p3`), M1 (p4 writable range),
+M2 (`stateFlag == 2` reset/no-arm), M3 (forced paths stay armed until reset/
+watchdog), M4 (consumer has no enable switch; diagnostics logs separated),
+M5 (bounded input-hook retries, external-jump rejection, clean enable
+failure), M6 (action-ID sentinel + fallback hashes), L1 (atomic `g_gameBase`),
+L3 (single-flight event send RAII), L9 (event-target readability) — all remain
+fixed in both profiles; no new blockers found in the final consumer split.
 
-None blocking. After issue #6 in-game smoke test, record results in
-`docs/STATUS.md` and re-check R1/R2 only if multi-threaded state changes are
-observed in logs.
+## Doc alignment (this pass)
 
+- `ARCHITECTURE.md` §8/§12: current artifact hashes/sizes, verified split
+  evidence, Option 1 import note, cold-path string note, open gates.
+- `ACCEPTANCE_CRITERIA.md`: current artifact/verification record table, gate
+  status (automated gate 1 PASS; user gates pending), A8/A9 tested-binary
+  identity, `SetFilePointerEx` clarification in B3.

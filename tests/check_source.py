@@ -5,14 +5,25 @@ Usage:
     python tests/check_source.py [--src PATH]
 
 Checks the source tree for the approved build profile constants, hook wiring,
-export, config keys, logging, watchdog/state-reset wiring, version guard, and
-absence of forbidden APIs/URLs.
+export, watchdog/state-reset wiring, version guard, and absence of forbidden
+APIs/URLs. Also verifies the dual compile-time profile split (AF_DIAGNOSTICS):
+
+  * Consumer release (AF_DIAGNOSTICS undefined): config.cpp/logger.cpp are not
+    compiled or linked; logging compiles to no-op macros; main.cpp builds no
+    log/INI paths and never calls LogInit/LoadOrCreateConfig; fixed constants
+    350 ms / 15000 ms; no log/INI/config-key strings or write APIs in
+    consumer TUs.
+  * Diagnostics (AF_DIAGNOSTICS defined): INI config keys/template + logging
+    wiring retained (LogInit, LogWrite, LogWriteRateLimited, LogSetVerbose,
+    ShouldLogCatch).
+
 Exit code: 0 only if every check passes, 1 otherwise.
 """
 
 from __future__ import annotations
 
 import argparse
+import codecs
 import re
 import sys
 from pathlib import Path
@@ -291,6 +302,92 @@ def count_matches(records: list[dict], pattern: re.Pattern[str], exclude: tuple[
     return total
 
 
+DIAGNOSTICS_ONLY_TU_BASENAMES = {"config.h", "config.cpp", "logger.cpp"}
+PROFILE_DIRECTIVE_RE = re.compile(r"^#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$")
+
+
+def project_profiles(text: str) -> tuple[str, str]:
+    """Split comment-stripped source into (consumer-active, diagnostics-active) text.
+
+    `#ifdef AF_DIAGNOSTICS` blocks belong to the diagnostics projection; the
+    matching `#else` branch belongs to the consumer projection; everything
+    outside AF_DIAGNOSTICS conditionals is shared. Non-AF conditionals are
+    treated as active in both projections (the source tree does not use them
+    for profile differences).
+    """
+
+    consumer_lines: list[str] = []
+    diag_lines: list[str] = []
+    # Each stack entry: None for unrelated conditionals, True when the current
+    # branch is diagnostics-only, False when the current branch is consumer-only.
+    stack: list[bool | None] = []
+    for raw in text.splitlines():
+        match = PROFILE_DIRECTIVE_RE.match(raw.strip())
+        if match:
+            kind, rest = match.group(1), match.group(2)
+            if kind in ("ifdef", "ifndef", "if"):
+                if "AF_DIAGNOSTICS" in rest:
+                    negated = kind == "ifndef" or (
+                        kind == "if" and re.search(r"!\s*defined\s*\(\s*AF_DIAGNOSTICS\s*\)", rest)
+                    )
+                    stack.append(not negated)  # then-branch is diagnostics-only unless negated
+                else:
+                    stack.append(None)
+                continue
+            if kind == "else":
+                if stack and stack[-1] is not None:
+                    stack[-1] = not stack[-1]
+                continue
+            if kind == "elif":
+                continue
+            if kind == "endif":
+                if stack:
+                    stack.pop()
+                continue
+
+        in_consumer = True
+        in_diag = True
+        for entry in stack:
+            if entry is None:
+                continue
+            if entry:
+                in_consumer = False
+            else:
+                in_diag = False
+        if in_consumer:
+            consumer_lines.append(raw)
+        if in_diag:
+            diag_lines.append(raw)
+    return "\n".join(consumer_lines), "\n".join(diag_lines)
+
+
+def join_bat_commands(text: str) -> list[str]:
+    """Join `^` continuations in a .bat file into logical commands (comments dropped)."""
+    commands: list[str] = []
+    current = ""
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        stripped = line.strip()
+        if not current and (not stripped or stripped.lower().startswith("rem ") or stripped.startswith("::")):
+            continue
+        if line.endswith("^"):
+            current += line[:-1] + " "
+            continue
+        current += line
+        if current.strip():
+            commands.append(current.strip())
+        current = ""
+    if current.strip():
+        commands.append(current.strip())
+    return commands
+
+
+def decode_cpp_string_literals(fragment: str) -> str:
+    """Decode the concatenated narrow string literals in a C++ initializer fragment."""
+    parts = re.findall(r'"((?:[^"\\]|\\.)*)"', fragment)
+    return codecs.decode("".join(parts), "unicode_escape")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Static source audit for Crimson Desert Auto-Fishing")
     parser.add_argument("--src", default=str(DEFAULT_SRC), help=f"source directory (default: {DEFAULT_SRC})")
@@ -330,6 +427,29 @@ def main() -> int:
     ):
         print(f"== RESULT: FAIL ({results.failed} failed) ==")
         return 1
+
+    # Compile-time profile projections: consumer (AF_DIAGNOSTICS undefined) and
+    # diagnostics (AF_DIAGNOSTICS defined). config.h/config.cpp/logger.cpp are
+    # diagnostics-only translation units (not compiled into the consumer ASI).
+    projections: dict[str, dict[str, str]] = {}
+    for rec in records:
+        consumer_text, diag_text = project_profiles(rec["code"])
+        projections[rec["rel"]] = {"consumer": consumer_text, "diag": diag_text}
+
+    def is_diag_only_tu(rel: str) -> bool:
+        return rel.rsplit("/", 1)[-1] in DIAGNOSTICS_ONLY_TU_BASENAMES
+
+    def project_for(basename: str, profile: str) -> str:
+        return "\n".join(
+            projections[rec["rel"]][profile]
+            for rec in records
+            if rec["rel"].rsplit("/", 1)[-1] == basename
+        )
+
+    consumer_all = "\n".join(
+        projections[rec["rel"]]["consumer"] for rec in records if not is_diag_only_tu(rec["rel"])
+    )
+    diag_all = "\n".join(projections[rec["rel"]]["diag"] for rec in records)
 
     # 1. CHECK_SUCCESS RVA 0x14C1C00 present and wired to a hook.
     check_success_pattern = hex_literal_pattern(CHECK_SUCCESS_RVA)
@@ -573,59 +693,186 @@ def main() -> int:
         "URL/secret indicators: " + format_hits(url_hits + other_url_hits + sensitive_hits),
     )
 
-    # 11. Config keys, defaults/ranges, file names.
+    # 11. Dual-profile config: diagnostics retains the INI keys/template; consumer has none.
+    diag_config_code = project_for("config.cpp", "diag") + "\n" + project_for("config.h", "diag")
     missing_keys = [
-        key
-        for key in REQUIRED_CONFIG_KEYS
-        if not any(re.search(rf"""["']{key}["']""", rec["code"], re.IGNORECASE) for rec in records)
+        key for key in REQUIRED_CONFIG_KEYS if not re.search(rf"""["']{key}["']""", diag_config_code, re.IGNORECASE)
     ]
     results.check(
         not missing_keys,
-        f"required INI config keys present ({len(REQUIRED_CONFIG_KEYS) - len(missing_keys)}/{len(REQUIRED_CONFIG_KEYS)}: "
+        f"diagnostics INI config keys present ({len(REQUIRED_CONFIG_KEYS) - len(missing_keys)}/{len(REQUIRED_CONFIG_KEYS)}: "
         + ", ".join(REQUIRED_CONFIG_KEYS)
         + ")",
-        "missing config keys: " + ", ".join(missing_keys),
+        "missing diagnostics config keys in config.cpp/config.h: " + ", ".join(missing_keys),
     )
 
     missing_defaults = [
-        label
-        for label, pattern in REQUIRED_NUMERIC_DEFAULTS
-        if not any(re.search(pattern, rec["code"]) for rec in records)
+        label for label, pattern in REQUIRED_NUMERIC_DEFAULTS if not re.search(pattern, diag_config_code)
     ]
     results.check(
         not missing_defaults,
-        "config defaults and clamp bounds present (CatchDelayMs 350 [max 5000], WatchdogTimeoutMs 15000 [min 1000, max 120000])",
-        "missing config defaults/bounds: " + ", ".join(missing_defaults),
+        "diagnostics config defaults/clamp bounds present (CatchDelayMs 350 [max 5000], WatchdogTimeoutMs 15000 [min 1000, max 120000])",
+        "missing diagnostics config defaults/bounds: " + ", ".join(missing_defaults),
     )
 
-    ini_name_ok = any("CrimsonDesertAutoFishing.ini" in rec["code"] for rec in records)
-    log_name_ok = any("CrimsonDesertAutoFishing.log" in rec["code"] for rec in records)
+    # Diagnostics INI template (config\CrimsonDesertAutoFishing.ini) must exist,
+    # be marked diagnostics/test-only, and be byte-identical to the embedded
+    # kDefaultIni that the diagnostics build writes when the INI is missing.
+    ini_path = REPO_ROOT / "config" / "CrimsonDesertAutoFishing.ini"
+    ini_problems: list[str] = []
+    ini_bytes = b""
+    if not ini_path.is_file():
+        ini_problems.append("config/CrimsonDesertAutoFishing.ini missing")
+    else:
+        ini_bytes = ini_path.read_bytes()
+        ini_text = ini_bytes.decode("ascii", errors="replace")
+        if not re.search(r"diagnostics", ini_text, re.IGNORECASE) or not re.search(r"test build", ini_text, re.IGNORECASE):
+            ini_problems.append("header does not mark the template diagnostics/test-build only")
+        if "[AutoFishing]" not in ini_text:
+            ini_problems.append("missing [AutoFishing] section")
+        for expected_line in ("Enabled=1", "SkipStruggle=1", "CatchDelayMs=350", "WatchdogTimeoutMs=15000",
+                              "LogCatch=1", "VerboseLog=0"):
+            if not re.search(rf"(?m)^{re.escape(expected_line)}\s*$", ini_text):
+                ini_problems.append(f"missing default line {expected_line}")
+        m_default = re.search(r"const char kDefaultIni\[\] =\n(.*?);\n", project_for("config.cpp", "diag"), re.S)
+        if not m_default:
+            ini_problems.append("kDefaultIni literal not found in config.cpp")
+        elif decode_cpp_string_literals(m_default.group(1)).encode("ascii", errors="replace") != ini_bytes:
+            ini_problems.append("kDefaultIni differs from config/CrimsonDesertAutoFishing.ini")
     results.check(
-        ini_name_ok and log_name_ok,
-        "INI and log file names present (CrimsonDesertAutoFishing.ini, CrimsonDesertAutoFishing.log)",
-        "missing file name(s): "
-        + ", ".join(n for n, ok in (("CrimsonDesertAutoFishing.ini", ini_name_ok), ("CrimsonDesertAutoFishing.log", log_name_ok)) if not ok),
+        not ini_problems,
+        f"diagnostics INI template present, diagnostics-only header, matches embedded kDefaultIni ({len(ini_bytes)} bytes)",
+        "diagnostics INI template problems: " + "; ".join(ini_problems),
     )
 
-    # 12. Logging wiring.
-    logger_files = ("src/logger.cpp", "src/logger.h")
-    log_init_calls = count_matches(records, re.compile(r"\bLogInit\s*\("), exclude=logger_files)
-    log_write_files = sorted(
+    # 12. Dual-profile logging: diagnostics wires the logger; consumer compiles it out.
+    logger_basenames = ("logger.cpp", "logger.h")
+    diag_log_write_files = sorted(
         {
             rec["rel"]
             for rec in records
-            if rec["rel"] not in logger_files and re.search(r"\bLogWrite\s*\(", rec["code"])
+            if rec["rel"].rsplit("/", 1)[-1] not in logger_basenames
+            and re.search(r"\bLogWrite\s*\(", projections[rec["rel"]]["diag"])
         }
     )
-    rate_limited_ok = count_matches(records, re.compile(r"\bLogWriteRateLimited\s*\("), exclude=logger_files) > 0
-    verbose_ok = count_matches(records, re.compile(r"\bLogSetVerbose\s*\("), exclude=logger_files) > 0
-    log_catch_ok = any(re.search(r"\bShouldLogCatch\s*\(", rec["code"]) for rec in records)
+    diag_log_init_calls = sum(
+        len(re.findall(r"\bLogInit\s*\(", projections[rec["rel"]]["diag"]))
+        for rec in records
+        if rec["rel"].rsplit("/", 1)[-1] not in logger_basenames
+    )
+    diag_rate_limited = any(re.search(r"\bLogWriteRateLimited\s*\(", projections[rec["rel"]]["diag"]) for rec in records)
+    diag_verbose = any(re.search(r"\bLogSetVerbose\s*\(", projections[rec["rel"]]["diag"]) for rec in records)
+    diag_log_catch = any(re.search(r"\bShouldLogCatch\s*\(", projections[rec["rel"]]["diag"]) for rec in records)
+    diag_log_writes = all(tok in diag_all for tok in ("FlushFileBuffers", "FILE_APPEND_DATA", "GENERIC_WRITE", "CREATE_NEW"))
     results.check(
-        log_init_calls >= 1 and len(log_write_files) >= 3 and rate_limited_ok and verbose_ok and log_catch_ok,
-        f"logging wired (LogInit calls={log_init_calls}, LogWrite in {len(log_write_files)} files, "
-        f"rate-limited={rate_limited_ok}, verbose={verbose_ok}, LogCatch gating={log_catch_ok})",
-        "logging wiring incomplete (need LogInit call, LogWrite in >=3 non-logger files, "
-        "LogWriteRateLimited, LogSetVerbose, ShouldLogCatch)",
+        diag_log_init_calls >= 1 and len(diag_log_write_files) >= 3 and diag_rate_limited and diag_verbose
+        and diag_log_catch and diag_log_writes,
+        f"diagnostics logging wired (LogInit calls={diag_log_init_calls}, LogWrite in {len(diag_log_write_files)} files, "
+        f"rate-limited={diag_rate_limited}, verbose={diag_verbose}, LogCatch gating={diag_log_catch}, "
+        f"log/INI write APIs present={diag_log_writes})",
+        "diagnostics logging wiring incomplete (need LogInit call, LogWrite in >=3 non-logger files, "
+        "LogWriteRateLimited, LogSetVerbose, ShouldLogCatch, FlushFileBuffers/FILE_APPEND_DATA/GENERIC_WRITE/CREATE_NEW)",
+    )
+
+    logger_h_consumer = project_for("logger.h", "consumer")
+    required_noop_macros = ["LogInit", "LogShutdown", "LogSetVerbose", "LogIsVerbose", "LogWrite", "LogWriteRateLimited"]
+    missing_noops = [name for name in required_noop_macros if not re.search(rf"#\s*define\s+{name}\s*\(", logger_h_consumer)]
+    leaked_decls = re.findall(
+        r"\b(?:void|bool)\s+(LogInit|LogShutdown|LogSetVerbose|LogIsVerbose|LogWrite|LogWriteRateLimited)\s*\(",
+        logger_h_consumer,
+    )
+    results.check(
+        not missing_noops and not leaked_decls,
+        "consumer logger API compiles to no-op macros before formatting/locking (logger.h #else branch; no declarations)",
+        "consumer logger.h no-op branch incomplete (missing macros: "
+        + (", ".join(missing_noops) or "none")
+        + "; leaked declarations: "
+        + (", ".join(leaked_decls) or "none")
+        + ")",
+    )
+
+    main_consumer = project_for("main.cpp", "consumer")
+    main_leaks = [
+        tok
+        for tok in ("LogInit", "LogShutdown", "LogSetVerbose", "LoadOrCreateConfig", "CrimsonDesertAutoFishing.log",
+                    "CrimsonDesertAutoFishing.ini", "WideToUtf8", "state::Configure", "ShouldLogCatch")
+        if tok in main_consumer
+    ]
+    results.check(
+        not main_leaks and "GetModuleFileNameW" in main_consumer,
+        "consumer main.cpp builds no log/INI paths, never calls LogInit/LoadOrCreateConfig (all diagnostics-gated)",
+        "consumer main.cpp leaks diagnostics-only symbols: " + (", ".join(main_leaks) or "(none)"),
+    )
+
+    consumer_all_no_logger_h = "\n".join(
+        projections[rec["rel"]]["consumer"]
+        for rec in records
+        if not is_diag_only_tu(rec["rel"]) and rec["rel"].rsplit("/", 1)[-1] != "logger.h"
+    )
+    # Inspect every string literal that survives in the consumer projection.
+    consumer_literals = re.findall(r'"((?:[^"\\]|\\.)*)"', consumer_all)
+    forbidden_literal_substrings = [
+        "crimsondesertautofishing.log", "crimsondesertautofishing.ini", "[autofishing]",
+        "enabled", "skipstruggle", "catchdelayms", "watchdogtimeoutms", "logcatch", "verboselog",
+    ]
+    leaked_literals = sorted(
+        {
+            token
+            for token in forbidden_literal_substrings
+            for literal in consumer_literals
+            if token in literal.lower()
+        }
+    )
+    if "LogInit" in consumer_all_no_logger_h:
+        leaked_literals.append("LogInit")
+    results.check(
+        not leaked_literals,
+        "consumer TUs (config.*/logger.cpp excluded) contain no log/INI/config key string literals",
+        "consumer TU string-literal leaks: " + (", ".join(leaked_literals) or "(none)"),
+    )
+
+    consumer_bookkeeping = ["ShouldLogCatch", "TryClaimCatchLog", "TryClaimEventInvalidLog", "state::Configure"]
+    leaked_bookkeeping = [tok for tok in consumer_bookkeeping if tok in consumer_all]
+    fixed_constants_ok = (
+        re.search(r"kCatchDelayMsDefault\s*=\s*350\b", consumer_all) is not None
+        and re.search(r"kWatchdogTimeoutMsDefault\s*=\s*15000\b", consumer_all) is not None
+    )
+    results.check(
+        not leaked_bookkeeping and fixed_constants_ok,
+        "consumer path has no logging bookkeeping and keeps fixed constants (kCatchDelayMsDefault = 350, kWatchdogTimeoutMsDefault = 15000)",
+        "consumer profile issues: "
+        + ("leaked logging bookkeeping: " + ", ".join(leaked_bookkeeping) + "; " if leaked_bookkeeping else "")
+        + f"fixed constants present={fixed_constants_ok}",
+    )
+
+    # 12b. AF_DIAGNOSTICS compile-time gates present where the profiles diverge.
+    gated_names = {
+        rec["rel"].rsplit("/", 1)[-1] for rec in records if "#ifdef AF_DIAGNOSTICS" in rec["code"]
+    }
+    required_gated = {"logger.h", "state.h", "state.cpp", "hooks.cpp", "main.cpp", "version_guard.cpp"}
+    missing_gates = sorted(required_gated - gated_names)
+    results.check(
+        not missing_gates,
+        "AF_DIAGNOSTICS compile-time gates present (" + ", ".join(sorted(required_gated)) + ")",
+        "missing #ifdef AF_DIAGNOSTICS gates in: " + (", ".join(missing_gates) or "(none)"),
+    )
+
+    # 12c. Zero-write evidence for consumer sources + read-only version guard.
+    version_guard_consumer = project_for("version_guard.cpp", "consumer")
+    readonly_open_ok = (
+        re.search(r"CreateFileW\(\s*path\.c_str\(\)\s*,\s*GENERIC_READ\b", version_guard_consumer) is not None
+        and "OPEN_EXISTING" in version_guard_consumer
+        and "GENERIC_WRITE" not in version_guard_consumer
+    )
+    consumer_write_tokens = ("WriteFile", "FlushFileBuffers", "GENERIC_WRITE", "CREATE_NEW", "CREATE_ALWAYS",
+                             "OPEN_ALWAYS", "FILE_APPEND_DATA", "DeleteFile", "MoveFile", "CopyFile",
+                             "CreateDirectory", "WritePrivateProfile")
+    consumer_write_hits = [tok for tok in consumer_write_tokens if tok in consumer_all]
+    results.check(
+        readonly_open_ok and not consumer_write_hits,
+        "consumer TUs are write-free: version guard opens the EXE GENERIC_READ/OPEN_EXISTING; no write/create APIs",
+        "consumer write-path evidence: read_only_open=" + str(readonly_open_ok)
+        + ", write APIs: " + (", ".join(consumer_write_hits) or "none"),
     )
 
     # 13. Version guard fail-closed evidence and ordering.
@@ -699,18 +946,97 @@ def main() -> int:
         "CATCH_ING flag==2 -> state::Reset branch)",
     )
 
-    # 16. State arm/reset/configure wiring.
-    arm_calls = count_matches(records, re.compile(r"\bstate::Arm\s*\("), exclude=state_files)
-    reset_calls = count_matches(records, re.compile(r"\bstate::Reset\s*\("), exclude=state_files)
-    configure_calls = count_matches(records, re.compile(r"\bstate::Configure\s*\("))
-    mark_sent_calls = count_matches(records, re.compile(r"\bstate::MarkEventSent\s*\("))
-    force_calls = count_matches(records, re.compile(r"\bstate::IsForceReady\s*\("))
+    # 16. State arm/reset wiring in the consumer path; Configure is diagnostics-only.
+    arm_calls = len(re.findall(r"\bstate::Arm\s*\(", consumer_all))
+    reset_calls = len(re.findall(r"\bstate::Reset\s*\(", consumer_all))
+    configure_consumer = len(re.findall(r"\bstate::Configure\s*\(", consumer_all))
+    configure_diag = len(re.findall(r"\bstate::Configure\s*\(", diag_all))
+    mark_sent_calls = len(re.findall(r"\bstate::MarkEventSent\s*\(", consumer_all))
+    force_calls = len(re.findall(r"\bstate::IsForceReady\s*\(", consumer_all))
     results.check(
-        arm_calls >= 1 and reset_calls >= 1 and configure_calls >= 1 and mark_sent_calls >= 1 and force_calls >= 1,
-        f"state arm/reset/configure wired (Arm={arm_calls}, Reset={reset_calls}, Configure={configure_calls}, "
-        f"MarkEventSent={mark_sent_calls}, IsForceReady={force_calls})",
-        f"state wiring incomplete (Arm={arm_calls}, Reset={reset_calls}, Configure={configure_calls}, "
-        f"MarkEventSent={mark_sent_calls}, IsForceReady={force_calls})",
+        arm_calls >= 1 and reset_calls >= 1 and configure_consumer == 0 and configure_diag >= 1
+        and mark_sent_calls >= 1 and force_calls >= 1,
+        f"state wiring split (consumer: Arm={arm_calls}, Reset={reset_calls}, MarkEventSent={mark_sent_calls}, "
+        f"IsForceReady={force_calls}, Configure={configure_consumer}; diagnostics: Configure={configure_diag})",
+        f"state wiring incomplete (consumer: Arm={arm_calls}, Reset={reset_calls}, MarkEventSent={mark_sent_calls}, "
+        f"IsForceReady={force_calls}, Configure={configure_consumer}; diagnostics: Configure={configure_diag})",
+    )
+
+    # 17. Dual-profile build script structure (consumer excludes config/logger; diagnostics includes them).
+    build_bat_path = REPO_ROOT / "scripts" / "build-mod.bat"
+    build_script_problems: list[str] = []
+    bat_text = ""
+    if not build_bat_path.is_file():
+        build_script_problems.append("scripts/build-mod.bat missing")
+    else:
+        bat_text = build_bat_path.read_text(encoding="utf-8", errors="replace")
+        commands = join_bat_commands(bat_text)
+        lowered = [c.lower() for c in commands]
+        cl_commands = [c for c, low in zip(commands, lowered) if low.startswith("cl ")]
+        link_commands = [c for c, low in zip(commands, lowered) if low.startswith("link ")]
+        copy_commands = [c for c, low in zip(commands, lowered) if low.startswith("copy ")]
+
+        shared_sources = ("src\\hooks.cpp", "src\\main.cpp", "src\\state.cpp", "src\\targets.cpp", "src\\version_guard.cpp")
+        consumer_compile = next((c for c in cl_commands if "src\\main.cpp" in c and "src\\config.cpp" not in c), None)
+        diag_compile = next((c for c in cl_commands if "src\\config.cpp" in c and "src\\logger.cpp" in c), None)
+        if consumer_compile is None:
+            build_script_problems.append("consumer cl compile command not found")
+        else:
+            for src_name in shared_sources:
+                if src_name not in consumer_compile:
+                    build_script_problems.append(f"consumer compile missing {src_name}")
+            if "src\\config.cpp" in consumer_compile or "src\\logger.cpp" in consumer_compile:
+                build_script_problems.append("consumer compile includes config.cpp/logger.cpp")
+            if "/DAF_DIAGNOSTICS" in consumer_compile:
+                build_script_problems.append("consumer compile defines /DAF_DIAGNOSTICS")
+        if diag_compile is None:
+            build_script_problems.append("diagnostics cl compile command (config.cpp + logger.cpp) not found")
+        else:
+            if "/DAF_DIAGNOSTICS" not in diag_compile:
+                build_script_problems.append("diagnostics compile missing /DAF_DIAGNOSTICS")
+            for src_name in shared_sources:
+                if src_name not in diag_compile:
+                    build_script_problems.append(f"diagnostics compile missing {src_name}")
+
+        consumer_link = next((c for c in link_commands if "OUT_CONSUMER" in c), None)
+        diag_link = next((c for c in link_commands if "OUT_DIAG" in c), None)
+        if consumer_link is None:
+            build_script_problems.append("consumer link command not found")
+        else:
+            if "config.obj" in consumer_link or "logger.obj" in consumer_link:
+                build_script_problems.append("consumer link includes config.obj/logger.obj")
+            if "/OPT:REF" not in consumer_link or "/OPT:ICF" not in consumer_link:
+                build_script_problems.append("consumer link missing /OPT:REF /OPT:ICF")
+        if diag_link is None:
+            build_script_problems.append("diagnostics link command not found")
+        else:
+            if "config.obj" not in diag_link or "logger.obj" not in diag_link:
+                build_script_problems.append("diagnostics link missing config.obj/logger.obj")
+            if "/OPT:REF" not in diag_link or "/OPT:ICF" not in diag_link:
+                build_script_problems.append("diagnostics link missing /OPT:REF /OPT:ICF")
+
+        if not any("dist\\CrimsonDesertAutoFishing.asi" in c and "dist\\diagnostics" not in c for c in copy_commands):
+            build_script_problems.append("no copy of consumer ASI to dist\\CrimsonDesertAutoFishing.asi")
+        if not any("dist\\diagnostics\\CrimsonDesertAutoFishing.asi" in c for c in copy_commands):
+            build_script_problems.append("no copy of diagnostics ASI to dist\\diagnostics\\")
+        if not any(
+            "config\\CrimsonDesertAutoFishing.ini" in c and "dist\\diagnostics\\CrimsonDesertAutoFishing.ini" in c
+            for c in copy_commands
+        ):
+            build_script_problems.append("no copy of diagnostics INI to dist\\diagnostics\\")
+        if any("dist\\CrimsonDesertAutoFishing.ini" in c and "dist\\diagnostics" not in c for c in copy_commands):
+            build_script_problems.append("build script copies an INI for the consumer profile")
+
+        if "vswhere.exe" not in bat_text or "VCVARS64" not in bat_text:
+            build_script_problems.append("MSVC discovery lacks vswhere.exe/VCVARS64 logic")
+        if "E:\\Program Files\\Microsoft Visual Studio" in bat_text:
+            build_script_problems.append("hard-coded Visual Studio path present in build script")
+
+    results.check(
+        not build_script_problems,
+        "dual-profile build script: consumer cl/link exclude config+logger (no /DAF_DIAGNOSTICS), diagnostics include them, "
+        "/OPT:REF+/OPT:ICF, consumer INI not packaged, machine-agnostic MSVC discovery",
+        "build script problems: " + "; ".join(build_script_problems),
     )
 
     if results.failed == 0:

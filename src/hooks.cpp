@@ -6,7 +6,9 @@
 
 #include <atomic>
 #include <cstdint>
+#ifdef AF_DIAGNOSTICS
 #include <cstdio>
+#endif
 #include <cstring>
 #include <mutex>
 
@@ -187,8 +189,22 @@ bool IsExternalJumpDetour(uintptr_t target) {
     return !(destAddress >= base && destAddress < base + profile::kSizeOfImage);
 }
 
+#ifdef AF_DIAGNOSTICS
+// Diagnostics builds format a human-readable failure reason for the log.
+#define AF_INPUT_HOOK_FAIL(...)                                                     \
+    do {                                                                            \
+        char afInputFailReason[192];                                                \
+        _snprintf_s(afInputFailReason, sizeof(afInputFailReason), _TRUNCATE, __VA_ARGS__); \
+        RecordInputHookInstallFailure(afInputFailReason);                           \
+    } while (false)
+#else
+// Consumer build: no diagnostic reason strings are compiled in.
+#define AF_INPUT_HOOK_FAIL(...) RecordInputHookInstallFailure(nullptr)
+#endif
+
 // Called with g_inputHookMutex held.
 void RecordInputHookInstallFailure(const char* reason) {
+    (void)reason;
     ++g_inputHookInstallFailures;
     if (g_inputHookInstallFailures >= kMaxInputHookInstallFailures) {
         g_inputHookState.store(kInputHookGaveUp, std::memory_order_release);
@@ -225,7 +241,6 @@ void TryInstallInputHookImpl(void* p3) {
     }
 
     const uintptr_t targetAddress = reinterpret_cast<uintptr_t>(target);
-    char reason[192];
 
     if (targetAddress == reinterpret_cast<uintptr_t>(&hkIsInputActive)) {
         g_inputHookState.store(kInputHookInstalled, std::memory_order_release);
@@ -233,16 +248,13 @@ void TryInstallInputHookImpl(void* p3) {
         return;
     }
     if (!IsGameExecutableAddress(GameBase(), profile::kSizeOfImage, targetAddress)) {
-        _snprintf_s(reason, sizeof(reason), _TRUNCATE, "vtable target 0x%llX is not game executable memory",
-                    static_cast<unsigned long long>(targetAddress));
-        RecordInputHookInstallFailure(reason);
+        AF_INPUT_HOOK_FAIL("vtable target 0x%llX is not game executable memory",
+                           static_cast<unsigned long long>(targetAddress));
         return;
     }
     if (IsExternalJumpDetour(targetAddress)) {
-        _snprintf_s(reason, sizeof(reason), _TRUNCATE,
-                    "vtable target 0x%llX jumps outside the game image (already hooked?)",
-                    static_cast<unsigned long long>(targetAddress));
-        RecordInputHookInstallFailure(reason);
+        AF_INPUT_HOOK_FAIL("vtable target 0x%llX jumps outside the game image (already hooked?)",
+                           static_cast<unsigned long long>(targetAddress));
         return;
     }
 
@@ -250,9 +262,8 @@ void TryInstallInputHookImpl(void* p3) {
                                      reinterpret_cast<LPVOID>(&hkIsInputActive),
                                      reinterpret_cast<LPVOID*>(&oIsInputActive));
     if (status != MH_OK) {
-        _snprintf_s(reason, sizeof(reason), _TRUNCATE, "MH_CreateHook failed target=0x%llX status=%s",
-                    static_cast<unsigned long long>(targetAddress), MH_StatusToString(status));
-        RecordInputHookInstallFailure(reason);
+        AF_INPUT_HOOK_FAIL("MH_CreateHook failed target=0x%llX status=%s",
+                           static_cast<unsigned long long>(targetAddress), MH_StatusToString(status));
         return;
     }
 
@@ -262,10 +273,8 @@ void TryInstallInputHookImpl(void* p3) {
         // starts clean.
         MH_RemoveHook(reinterpret_cast<LPVOID>(targetAddress));
         oIsInputActive = nullptr;
-        _snprintf_s(reason, sizeof(reason), _TRUNCATE,
-                    "MH_EnableHook failed target=0x%llX status=%s (hook removed)",
-                    static_cast<unsigned long long>(targetAddress), MH_StatusToString(status));
-        RecordInputHookInstallFailure(reason);
+        AF_INPUT_HOOK_FAIL("MH_EnableHook failed target=0x%llX status=%s (hook removed)",
+                           static_cast<unsigned long long>(targetAddress), MH_StatusToString(status));
         return;
     }
 
@@ -378,10 +387,12 @@ static void __fastcall hkPullCheck(void* p1, void* p2, void* p3, float f4) noexc
     const bool valid = globalsReadable && evtId != 0 && evtId != 0xFFFFFFFFu && evtValBits != 0xFFFFFFFFu &&
                        evtId <= kMaxEventId;
     if (!valid) {
+#ifdef AF_DIAGNOSTICS
         if (state::TryClaimEventInvalidLog()) {
             LogWrite(LogLevel::Warn, "EVENT_SKIP: invalid catch event data (evtId=0x%X evtValBits=0x%X); skipped",
                      evtId, evtValBits);
         }
+#endif
         return;
     }
 
@@ -402,11 +413,13 @@ static void __fastcall hkPullCheck(void* p1, void* p2, void* p3, float f4) noexc
     fnSend(eventTarget, &senderSlot, eventBuf, 0);
     state::MarkEventSent();
 
+#ifdef AF_DIAGNOSTICS
     if (state::ShouldLogCatch()) {
         const LogLevel level = state::TryClaimCatchLog() ? LogLevel::Info : LogLevel::Debug;
         LogWrite(level, "CATCH: event sent evtId=0x%X evtVal=%.4f elapsed=%llums", evtId, evtVal,
                  static_cast<unsigned long long>(state::ElapsedMs()));
     }
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -425,11 +438,13 @@ static uint8_t __fastcall hkCheckSuccess(int64_t p1) noexcept {
 
     uint64_t elapsed = 0;
     if (state::IsForceReady(&elapsed)) {
+#ifdef AF_DIAGNOSTICS
         if (state::ShouldLogCatch()) {
             const LogLevel level = state::TryClaimCatchLog() ? LogLevel::Info : LogLevel::Debug;
             LogWrite(level, "CATCH: CHECK_SUCCESS forced 1 elapsed=%llums",
                      static_cast<unsigned long long>(elapsed));
         }
+#endif
         return 1;
     }
     return 0;
@@ -453,11 +468,13 @@ static uint8_t __fastcall hkGetResult(void* p1, void* p2) noexcept {
                                    static_cast<uint8_t>(1));
             }
         }
+#ifdef AF_DIAGNOSTICS
         if (state::ShouldLogCatch()) {
             const LogLevel level = state::TryClaimCatchLog() ? LogLevel::Info : LogLevel::Debug;
             LogWrite(level, "CATCH: GET_RESULT forced 1 (orig=%u) elapsed=%llums",
                      static_cast<unsigned>(orig), static_cast<unsigned long long>(elapsed));
         }
+#endif
         return 1;
     }
     return orig;
@@ -566,6 +583,7 @@ bool InstallFishingHooks() {
         return false;
     }
 
+#ifdef AF_DIAGNOSTICS
     for (size_t i = 0; i < hookCount; ++i) {
         const HookSpec& spec = kHookSpecs[i];
         LogWrite(LogLevel::Info, "HOOK: installed %s @ RVA 0x%X (target=0x%llX)", spec.name, spec.rva,
@@ -574,6 +592,7 @@ bool InstallFishingHooks() {
     LogWrite(LogLevel::Info,
              "HOOK: %zu detour hooks enabled; call targets verified: INIT_EVENT @ RVA 0x%X, SEND_EVENT @ RVA 0x%X",
              hookCount, rva::kInitEvent, rva::kSendEvent);
+#endif
     return true;
 }
 
