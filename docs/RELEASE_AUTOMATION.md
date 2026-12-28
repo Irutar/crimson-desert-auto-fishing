@@ -189,7 +189,12 @@ without using any secret and without creating a GitHub Release or Nexus file.
    `## Checksums` block; the workflow strips any `## Checksums` section from
    the notes and appends a generated `## Checksums` table computed from the
    exact uploaded artifacts at tag time (authoritative for the published
-   GitHub Release body — no manual doc-hash sync is needed).
+   GitHub Release body — no manual doc-hash sync is needed). **Do not hardcode
+   artifact hashes/sizes in the `CHANGELOG.md` `## <version>` section for
+   future versions:** the Nexus changelog is taken verbatim from that section,
+   while the shipped binaries are built by CI at tag time and their checksums
+   are generated then (2.07.03's historical section stays as-is; point readers
+   to the GitHub Release generated `## Checksums` table instead).
 3. **Docs + sign-offs:** `docs/STATUS.md`, `docs/testing/TEST_PLAN.md`,
    `docs/architecture/*` gates, and customer-advocate review/sign-off
    (`docs/product/CUSTOMER_REVIEW.md`) are updated.
@@ -275,6 +280,14 @@ Verifies build + checks + packaging + helper tests + extraction on current
 `main` without touching GitHub Releases or Nexus. It produces no authoritative
 checksums for docs (the publish run generates them from its own uploaded
 artifacts).
+
+**Validated 2026-12-29 on GitHub:** run `52411511637` (`workflow_dispatch`,
+head `f723048`) — `Build and verify` success (15 steps), `Publish release`
+skipped as designed, artifacts `release-zips` (5 files) + `release-notes`
+verified, generated `## Checksums` table matched the actual artifact hashes;
+tags/releases unchanged. The CI-built ASI (192,000 B, `72998B35…`) differs
+from the local release artifact `349D8BFC…` as expected (non-reproducible link
+timestamp); CI builds are canonical for future tag-driven releases.
 
 ## Security summary
 
